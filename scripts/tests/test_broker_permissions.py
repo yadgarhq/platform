@@ -129,15 +129,21 @@ def test_red_03_deleting_either_entry_reddens_the_pin(
 
 
 # LEAST PRIVILEGE, PINNED WHOLE. The presence pin above passes a broker that also
-# lets the gateway publish the subject, or that widens either allow list to a
-# wildcard: a compromised gateway could then forge the evictions and revocations
-# it is meant only to receive (`chart/values.yaml`, "GATEWAY IS SUBSCRIBE-ONLY").
-# So each account's permissions must equal exactly its one direction on the two
-# subjects, with the other direction closed by `deny: ">"`.
+# lets the gateway publish either iam subject, or that widens either allow list
+# to a wildcard: a compromised gateway could then forge the evictions and
+# revocations it is meant only to receive. So each account's permissions must
+# equal exactly the subjects below. `iam` publishes the two iam subjects and
+# subscribes to nothing. The gateway subscribes to the two iam subjects plus
+# `yadgar.project.registry.changed`, and publishes that one subject and nothing
+# else (projects refactor stage PX-P, yaadgaar 1079).
 SUBJECTS = ["yadgar.iam.credential.revoked", TEAMS_CHANGED]
+REGISTRY_CHANGED = "yadgar.project.registry.changed"
 EXACT_PERMISSIONS = {
     "iam": {"publish": {"allow": SUBJECTS}, "subscribe": {"deny": ">"}},
-    "gateway": {"publish": {"deny": ">"}, "subscribe": {"allow": SUBJECTS}},
+    "gateway": {
+        "publish": {"allow": [REGISTRY_CHANGED]},
+        "subscribe": {"allow": [*SUBJECTS, REGISTRY_CHANGED]},
+    },
 }
 
 
@@ -165,17 +171,28 @@ def chart_with_values(destination: Path, old: str, new: str) -> Path:
     return with_own_authorization_literal(copy)
 
 
-GATEWAY_PUBLISH_DENY = '              publish:\n                deny: ">"\n'
+GATEWAY_PUBLISH_ALLOW = (
+    f'              publish:\n                allow:\n                  - "{REGISTRY_CHANGED}"\n'
+)
 IAM_SUBSCRIBE_DENY = '              subscribe:\n                deny: ">"\n'
 TEAMS_CHANGED_LINE = f'                  - "{TEAMS_CHANGED}"\n'
+REGISTRY_CHANGED_LINE = f'                  - "{REGISTRY_CHANGED}"\n'
 
 
 @pytest.mark.parametrize(
     ("old", "new", "user"),
     [
         (
-            GATEWAY_PUBLISH_DENY,
-            f'              publish:\n                allow:\n{TEAMS_CHANGED_LINE}',
+            GATEWAY_PUBLISH_ALLOW,
+            GATEWAY_PUBLISH_ALLOW + TEAMS_CHANGED_LINE,
+            "gateway",
+        ),
+        (GATEWAY_PUBLISH_ALLOW, '              publish:\n                deny: ">"\n', "gateway"),
+        (
+            REGISTRY_CHANGED_LINE + "              subscribe:\n                allow:\n"
+            + '                  - "yadgar.iam.credential.revoked"',
+            '                  - "yadgar.project.>"\n              subscribe:\n                allow:\n'
+            + '                  - "yadgar.iam.credential.revoked"',
             "gateway",
         ),
         (IAM_SUBSCRIBE_DENY, f'              subscribe:\n                allow:\n{TEAMS_CHANGED_LINE}', "iam"),
@@ -185,12 +202,19 @@ TEAMS_CHANGED_LINE = f'                  - "{TEAMS_CHANGED}"\n'
             "iam",
         ),
         (
-            f'                  - "yadgar.iam.credential.revoked"\n{TEAMS_CHANGED_LINE}\n',
-            '                  - "yadgar.>"\n\n',
+            f'                  - "yadgar.iam.credential.revoked"\n{TEAMS_CHANGED_LINE}{REGISTRY_CHANGED_LINE}',
+            '                  - "yadgar.>"\n',
             "gateway",
         ),
     ],
-    ids=["gateway_may_publish", "iam_may_subscribe", "iam_publish_wildcard", "gateway_subscribe_wildcard"],
+    ids=[
+        "gateway_may_also_publish_teams_changed",
+        "gateway_publish_closed_again",
+        "gateway_publish_wildcard",
+        "iam_may_subscribe",
+        "iam_publish_wildcard",
+        "gateway_subscribe_wildcard",
+    ],
 )
 def test_a_widened_permission_reddens_the_pin(tmp_path: Path, old: str, new: str, user: str) -> None:
     drift = permission_drift(broker_users(render(chart_with_values(tmp_path, old, new))))

@@ -943,7 +943,7 @@ present and its `toRawJson` must equal `$natsAuthorization`, a literal copy of
 their permissions). `toRawJson` sorts map keys and does not escape `<` or `>`;
 `test_the_authorization_literal_matches_values_yaml` pins the literal to
 `values.yaml`, so the two cannot drift. */ -}}
-{{- $natsAuthorization := `{"users":[{"password":"<< $NATS_PASSWORD >>","permissions":{"publish":{"allow":["yadgar.iam.credential.revoked","yadgar.iam.user.teams-changed"]},"subscribe":{"deny":">"}},"user":"iam"},{"password":"<< $NATS_PASSWORD_GATEWAY >>","permissions":{"publish":{"deny":">"},"subscribe":{"allow":["yadgar.iam.credential.revoked","yadgar.iam.user.teams-changed"]}},"user":"gateway"}]}` }}
+{{- $natsAuthorization := `{"users":[{"password":"<< $NATS_PASSWORD >>","permissions":{"publish":{"allow":["yadgar.iam.credential.revoked","yadgar.iam.user.teams-changed"]},"subscribe":{"deny":">"}},"user":"iam"},{"password":"<< $NATS_PASSWORD_GATEWAY >>","permissions":{"publish":{"allow":["yadgar.project.registry.changed"]},"subscribe":{"allow":["yadgar.iam.credential.revoked","yadgar.iam.user.teams-changed","yadgar.project.registry.changed"]}},"user":"gateway"}]}` }}
 {{- if ne (toRawJson (index $natsMerge "authorization")) $natsAuthorization }}
 {{- $natsDisagree = append $natsDisagree "`nats.config.merge.authorization` is not the chart's own block: the broker's two accounts, their password references and their permissions come from `values.yaml` and the bootstrap Job, and an absent, emptied or changed block leaves a broker a client can join with no password or with rights it was never given. Leave `authorization` unset" }}
 {{- end }}

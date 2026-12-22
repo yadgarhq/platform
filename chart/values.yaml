@@ -560,10 +560,12 @@ nats:
   # cannot have any single service's access revoked, and `gateway`'s permissions
   # could not be narrower than `iam`'s if the two shared a user.
   #
-  # `gateway` IS SUBSCRIBE-ONLY and `publish: {deny: ">"}` closes every subject,
-  # its own reply inbox included, on purpose: a compromised gateway cannot forge
-  # the revocation it is supposed to be receiving. `iam` is the mirror —
-  # publish-only on the same two subjects, with `subscribe: {deny: ">"}`.
+  # `gateway` PUBLISHES ONE SUBJECT, `yadgar.project.registry.changed`, and nothing
+  # else. The allow list closes every other subject, its own reply inbox
+  # included, on purpose: a compromised gateway cannot forge the revocation it is
+  # supposed to be receiving. It subscribes to that subject and to the two iam
+  # subjects. `iam` is unchanged — publish-only on the two iam subjects, with
+  # `subscribe: {deny: ">"}`.
   #
   # GETTING THIS LIST WRONG IS SILENT AT THE PUBLISHER. A permissions violation on
   # publish is an asynchronous `-ERR` from the server; the client call has already
@@ -618,11 +620,13 @@ nats:
             password: << $NATS_PASSWORD_GATEWAY >>
             permissions:
               publish:
-                deny: ">"
+                allow:
+                  - "yadgar.project.registry.changed"
               subscribe:
                 allow:
                   - "yadgar.iam.credential.revoked"
                   - "yadgar.iam.user.teams-changed"
+                  - "yadgar.project.registry.changed"
 
   # ── TLS: TWO SOURCES, AND THE RENDER CHECK MAKES THEM AGREE (B-N2) ──────────
   # `tls.enabled` AND `tls.clientAuth` ARE THIS CHART'S OWN KEYS, REQUIRED WITH NO
