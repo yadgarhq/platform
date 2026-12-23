@@ -29,7 +29,7 @@ three yaadgaar 534 arms do. `scripts/tests/test_nats_merge_keys.py` and
 own the yaadgaar 553 and 544/545 arms.
 
 ONE CHECK PER OPERATOR, NOT ONE PER KIND. The self-signed Issuer, the CA
-Certificate, the CA Issuer, the thirteen internal leaves and the edge leaf all come from
+Certificate, the CA Issuer, the sixteen internal leaves and the edge leaf all come from
 `cert-manager.io/v1`, and one operator provides that whole group — so they share a
 check. The Gateway listener is the same shape one level along: it renders three
 kinds from TWO groups behind ONE toggle, and carries ONE check.
