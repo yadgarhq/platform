@@ -45,10 +45,10 @@ FLOORS, BUT NOT THE HOOK'S FLOORS. The hook's `MINIMUM_CERTIFICATES = 2` and
 low enough that any real estate clears them by a wide margin, because the hook's job
 is to notice "a glob matched nothing" rather than "this exact chart's count moved".
 This suite renders one exact chart with one exact values file, and the numbers below
-are MEASURED against it: 18 Certificates (the CA root, sixteen internal leaves, the
-edge leaf) and 17 leaves (every one of the eighteen except the CA root). `>=` rather than
+are MEASURED against it: 21 Certificates (the CA root, nineteen internal leaves, the
+edge leaf) and 20 leaves (every one of the twenty-one except the CA root). `>=` rather than
 `==`, following `MINIMUM_CERTIFICATES`/`MINIMUM_LEAVES`'s own reasoning restated at
-this chart's own count: adding a nineteenth leaf is a legitimate change and must not
+this chart's own count: adding a twenty-second leaf is a legitimate change and must not
 redden this suite, but a render that silently drops one below what is measured today
 must.
 
@@ -84,13 +84,13 @@ API_VERSIONS = tuple(
 SERVER = "server auth"
 CLIENT = "client auth"
 
-# MEASURED against `helm template chart -f example/values.yaml`: 18 Certificate
-# objects (the CA root, the sixteen internal leaves, the edge leaf) and 17 leaves (every
-# one of the eighteen except the CA root, which the wall exempts by `isCA` rather than
+# MEASURED against `helm template chart -f example/values.yaml`: 21 Certificate
+# objects (the CA root, the nineteen internal leaves, the edge leaf) and 20 leaves (every
+# one of the twenty-one except the CA root, which the wall exempts by `isCA` rather than
 # judging). Literals, not derived from the render they gate — the whole point of a
 # floor is that it does not move with the thing it is measuring.
-CERTIFICATE_FLOOR = 18
-LEAF_FLOOR = 17
+CERTIFICATE_FLOOR = 21
+LEAF_FLOOR = 20
 
 
 def helm(*arguments: str) -> subprocess.CompletedProcess[str]:
@@ -192,7 +192,7 @@ def test_the_adopter_render_examines_the_measured_count_and_the_wall_holds():
 
     assert len(found) >= CERTIFICATE_FLOOR, (
         f"expected at least {CERTIFICATE_FLOOR} Certificate objects (measured "
-        f"{CERTIFICATE_FLOOR} today: the CA root, the sixteen internal leaves and the "
+        f"{CERTIFICATE_FLOOR} today: the CA root, the nineteen internal leaves and the "
         f"edge leaf), found {len(found)}: {sorted(str((d.get('metadata') or {}).get('name')) for d in found)}. "
         f"A render that silently drops a certificate must redden here rather than "
         f"pass having examined less than it used to."
@@ -211,9 +211,9 @@ def test_the_adopter_render_examines_the_measured_count_and_the_wall_holds():
 
 
 def test_disabling_the_internal_leaves_reddens_the_certificate_floor(tmp_path):
-    """`certificates.create: false` drops sixteen of eighteen Certificates. The floor catches it.
+    """`certificates.create: false` drops nineteen of twenty-one Certificates. The floor catches it.
 
-    THE CONSTRUCTED RED CASE FOR THE FLOOR ITSELF: with the sixteen internal leaves off,
+    THE CONSTRUCTED RED CASE FOR THE FLOOR ITSELF: with the nineteen internal leaves off,
     only the CA root and the edge leaf remain — 2 Certificates, 1 leaf — both well
     under `CERTIFICATE_FLOOR` and `LEAF_FLOOR`. A suite whose floor never moves is
     not a floor; this is what proves it can.

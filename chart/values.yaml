@@ -47,9 +47,9 @@ internalCA:
     size: 256
     rotationPolicy: Never
 
-# ── THE THIRTEEN INTERNAL LEAVES, AND THE LADDER ACROSS THEM ─────────────────
+# ── THE NINETEEN INTERNAL LEAVES, AND THE LADDER ACROSS THEM ─────────────────
 # READ THIS BEFORE ADDING OR MOVING A LEAF. The `renewBefore` values below are one
-# invariant, not sixteen settings. They are distinct and six hours apart so that AT
+# invariant, not nineteen settings. They are distinct and six hours apart so that AT
 # MOST ONE SERVICE RESTARTS PER RENEWAL INSTANT, and a leaf renews every
 # `duration - renewBefore`, so a distinct `renewBefore` is a distinct period as
 # well as a distinct instant and the separations grow rather than drifting back
@@ -60,11 +60,11 @@ internalCA:
 # 720h IS DELIBERATELY ABSENT FROM THIS MAP. It belongs to the EDGE leaf under
 # `edgeTLS` below, which a different authority issues and a different toggle
 # renders. The ladder is shared across both: a step is free only if NEITHER uses
-# it. THE NEXT FREE STEP IS 822h, then 828h. Never a value already in use.
+# it. THE NEXT FREE STEP IS 840h, then 846h. Never a value already in use.
 #
 # THE LEAVES ARE A MAP KEYED BY NAME, CARRYING THE `renewBefore` EXPLICITLY, and
 # no template derives one. A range over a list of modules that computed the step
-# from an index would render the same sixteen objects today and destroy the invariant
+# from an index would render the same nineteen objects today and destroy the invariant
 # the moment the list was reordered — the value would follow the position instead
 # of the leaf. The template ranges over THIS map, and every rung is a line
 # somebody wrote down.
@@ -162,6 +162,21 @@ certificates:
       clusterLocalNames: true
       usages: [server auth, digital signature]
       renewBefore: 810h
+    # THE MEMORY MODULE'S TWO SERVING LEAVES (memory P8, yadgarhq/docs
+    # `plans/the-memory-module.md`). `memory-db-tls` is mounted by `memory-db`
+    # and its `ca.crt` verifies `memory-db` for `memory`; `memory-tls` is mounted
+    # by `memory` and its `ca.crt` verifies `memory` for the gateway (M6). 822h
+    # and 828h were the next free steps when they were added.
+    memory-db-tls:
+      commonName: memory-db
+      clusterLocalNames: true
+      usages: [server auth, digital signature]
+      renewBefore: 822h
+    memory-tls:
+      commonName: memory
+      clusterLocalNames: true
+      usages: [server auth, digital signature]
+      renewBefore: 828h
 
     # ── CLIENT LEAVES ────────────────────────────────────────────────────────
     # A SEPARATE LEAF FOR THE CALLING DIRECTION, with a separate key and a
@@ -201,6 +216,14 @@ certificates:
       commonName: tag-caller
       usages: [client auth, digital signature]
       renewBefore: 816h
+    # `memory`'S CALLING LEAF (memory P8): presented to `memory-db` and to `tag`,
+    # whose `tls.clientAuth` is `required` (ADR-0852). One leaf for both dials:
+    # the common name is the caller's identity, and both hops have the one
+    # caller `memory`. 834h was the next free step when it was added.
+    memory-client-tls:
+      commonName: memory-caller
+      usages: [client auth, digital signature]
+      renewBefore: 834h
 
 # ── THE EDGE LEAF, WHICH THIS CHART DOES NOT ISSUE ───────────────────────────
 # A DIFFERENT AUTHORITY SIGNS THIS ONE, and that is the whole reason it sits
