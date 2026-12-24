@@ -212,8 +212,9 @@ def test_the_notice_covers_every_declared_dependency_by_name():
     names = {entry["name"] for entry in parse_notice(NOTICE.read_text())}
     assert set(declared) == {
         "nats", "cert-manager", "keda", "mariadb-operator", "gateway-helm", "argo-cd", "prometheus",
+        "cloudnative-pg",
     }, declared
-    assert names == set(declared) | {"redis-ha"}, names
+    assert names == set(declared) | {"redis-ha", "cluster"}, names
 
 
 def drop_file(inputs, name):
@@ -272,6 +273,7 @@ MUTATIONS = [
     (stale_include, "prometheus", "'gone-subchart'"),
     (unpinned_source, "nats", "does not name version 2.14.6"),
     (drop_entry, "redis-ha", "'redis-ha' and NOTICE neither includes it"),
+    (drop_entry, "cluster", "'cluster' and NOTICE neither includes it"),
     (nested_version_drift, None, "the pinned version is '9.9.9'"),
 ]
 

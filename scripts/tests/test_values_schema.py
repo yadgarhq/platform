@@ -119,6 +119,7 @@ OPEN = (
     "gateway-helm",
     "argo-cd",
     "prometheus",
+    "cloudnative-pg",
     "gatewayListener.envoyProxy.pod.nodeSelector",
     "valkey.resources",
 )
@@ -157,6 +158,8 @@ EXTRAS = (
     "operators.argoCd.create",
     "operators.prometheus",
     "operators.prometheus.create",
+    "operators.cloudnativePg",
+    "operators.cloudnativePg.create",
     "preflight.probes.certManager",
     "preflight.probes.keda",
     "preflight.probes.mariadb",
@@ -519,7 +522,7 @@ def test_every_schema_extra_is_exactly_the_declared_set():
     )
 
 
-def test_enabled_and_the_five_probes_and_six_operator_creates_are_declared():
+def test_enabled_and_the_five_probes_and_seven_operator_creates_are_declared():
     """The specific keys ledger 990's K-3 and the design brief's correction 10
     name, asserted by name rather than only by the set-equality check above —
     a reader who only wants to know "is `enabled` really there" should not
@@ -527,7 +530,7 @@ def test_enabled_and_the_five_probes_and_six_operator_creates_are_declared():
     """
     schema = load_schema()
     assert schema_node(schema, "enabled") == {}
-    for operator in ("certManager", "keda", "mariadbOperator", "envoyGateway", "argoCd", "prometheus"):
+    for operator in ("certManager", "keda", "mariadbOperator", "envoyGateway", "argoCd", "prometheus", "cloudnativePg"):
         assert schema_node(schema, f"operators.{operator}.create") == {}, operator
     for probe in ("certManager", "keda", "mariadb", "prometheus", "envoyGateway"):
         assert schema_node(schema, f"preflight.probes.{probe}") == {}, probe
@@ -778,7 +781,7 @@ def test_enabled_true_at_the_root_is_accepted(tmp_path):
     assert object_count(result.stdout) == DEFAULT_OBJECT_COUNT
 
 
-def test_all_six_operator_create_keys_are_accepted(tmp_path):
+def test_all_seven_operator_create_keys_are_accepted(tmp_path):
     result = render_with_overlay(
         CHART,
         {
@@ -789,6 +792,7 @@ def test_all_six_operator_create_keys_are_accepted(tmp_path):
                 "envoyGateway": {"create": False},
                 "argoCd": {"create": False},
                 "prometheus": {"create": False},
+                "cloudnativePg": {"create": False},
             }
         },
         tmp_path,

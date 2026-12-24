@@ -5,10 +5,11 @@
 #
 # `operators.create: true` AND NOTHING ELSE, deliberately. `operators.create`
 # is this chart's one register-facing key (`chart/templates/_operators.tpl`);
-# setting it alone installs all five operators — cert-manager, KEDA,
-# mariadb-operator, Envoy Gateway and Argo CD — plus Prometheus, which rides
-# with them under the same condition (ADR-0820). Every other `create` toggle
-# this chart carries stays at the chart's own default of `false`.
+# setting it alone installs all six operators — cert-manager, KEDA,
+# mariadb-operator, CloudNativePG, Envoy Gateway and Argo CD — plus
+# Prometheus, which rides with them under the same condition (ADR-0820).
+# Every other `create` toggle this chart carries stays at the chart's own
+# default of `false`.
 #
 # THAT IS NOT A CHOICE OF CONVENIENCE, IT IS THE MIXED-RELEASE GUARD
 # (`chart/templates/render-checks.yaml`, ADR-0787). A release that turns on
@@ -24,7 +25,8 @@
 #
 # Measured 2026-10-08 against this chart's own `origin/main`, `helm template
 # platform chart --set operators.create=true` after `helm dependency update
-# chart`: rc 0, 190 objects, on both helm v4.3.0 and v3.18.4.
+# chart`: rc 0, 190 objects, on both helm v4.3.0 and v3.18.4. CloudNativePG
+# (memory P10a) adds 22: measured 2026-12-24 on helm v4.3.3, 212 objects.
 operators:
   create: true
 

@@ -20,5 +20,8 @@ dependencies:
 - name: prometheus
   repository: https://prometheus-community.github.io/helm-charts
   version: 29.27.0
-digest: sha256:171bbc62c3fc036afe06813c9fc3ade78de0977e7b0c0da5dd0885dc9b4efe6f
-generated: "2026-09-30T23:12:34.603290889+02:00"
+- name: cloudnative-pg
+  repository: https://cloudnative-pg.github.io/charts
+  version: 0.29.2
+digest: sha256:cad7e3878e29039df3f0248e3609c77098d9cb4df0b98d36a762f382afc0e7d8
+generated: "2026-12-24T13:21:55.450166209+01:00"

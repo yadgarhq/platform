@@ -155,7 +155,7 @@ reaches the ones below them.
       "platform: the operators key has been deleted from this release's values, and this chart ships it. "
       "`operators: null` — or a bare `operators:` with nothing under it — makes helm REMOVE the key rather than "
       "read it, and the chart's own `operators.create: false` goes with it. "
-      "Each of the five operators is a dependency declared `condition: operators.<name>.create,operators.create`, "
+      "Each operator is a dependency declared `condition: operators.<name>.create,operators.create`, "
       "and helm leaves a dependency ENABLED when no path of a multi-path condition resolves — so this does not "
       "turn the operators off, it installs all of them, along with every CustomResourceDefinition this chart "
       "vendored for them. "
@@ -165,7 +165,7 @@ reaches the ones below them.
 {{- if not (kindIs "map" .Values.operators) }}
 {{- fail (printf (join "" (list
       "platform: operators is a %s rather than a mapping, so no operator key can be read out of it. "
-      "Each of the five operators is a dependency declared `condition: operators.<name>.create,operators.create`, "
+      "Each operator is a dependency declared `condition: operators.<name>.create,operators.create`, "
       "and helm leaves a dependency ENABLED when no path of a multi-path condition resolves — "
       "so a value in this shape does not turn the operators off, it installs all of them, along with every "
       "CustomResourceDefinition this chart vendored for them. "
@@ -266,9 +266,9 @@ why it gets no such protection and needs arms one and two.
       "platform: operators.create has been deleted from this release's values, and this chart ships it. "
       "Writing `create:` with nothing after it — or `create: null` — makes helm REMOVE the key rather than "
       "read it, and the chart's own `operators.create: false` is not put back. "
-      "Each of the five operators is a dependency declared `condition: operators.<name>.create,operators.create`, "
+      "Each operator is a dependency declared `condition: operators.<name>.create,operators.create`, "
       "and helm leaves a dependency ENABLED when no path of a condition resolves — so this does not turn the "
-      "operators off, it installs cert-manager, KEDA, mariadb-operator, Envoy Gateway and Argo CD CLUSTER-WIDE, "
+      "operators off, it installs cert-manager, KEDA, mariadb-operator, CloudNativePG, Envoy Gateway and Argo CD CLUSTER-WIDE, "
       "along with every CustomResourceDefinition this chart vendored for them. "
       "Write `operators.create: false` to leave the operators out, or `operators.create: true` to install them "
       "in a release of their own (ADR-0787). To accept the chart's default, omit the key entirely.")) }}
@@ -277,9 +277,9 @@ why it gets no such protection and needs arms one and two.
 {{- fail (printf (join "" (list
       "platform: operators.create is a %s rather than true or false, which is not a value helm can resolve a "
       "dependency condition from. "
-      "Each of the five operators is a dependency declared `condition: operators.<name>.create,operators.create`, "
+      "Each operator is a dependency declared `condition: operators.<name>.create,operators.create`, "
       "and helm leaves a dependency ENABLED when no path of a condition resolves — so a value in this shape does "
-      "not turn the operators off, it installs cert-manager, KEDA, mariadb-operator, Envoy Gateway and Argo CD "
+      "not turn the operators off, it installs cert-manager, KEDA, mariadb-operator, CloudNativePG, Envoy Gateway and Argo CD "
       "CLUSTER-WIDE, along with every CustomResourceDefinition this chart vendored for them. "
       "Write `operators.create: false` to leave the operators out, or `operators.create: true` to install them "
       "in a release of their own (ADR-0787)."))
@@ -323,7 +323,7 @@ variable is not `$operator`, so the mixed-release guard's own list stays the
 first `range $operator` in this file, which `test_render_checks.py` reads.
 */}}
 {{- if and (kindIs "map" .Values.operators) (not (contains "/charts/" .Template.BasePath)) }}
-{{- range $subKeyOperator := (list "argoCd" "certManager" "envoyGateway" "keda" "mariadbOperator" "prometheus") }}
+{{- range $subKeyOperator := (list "argoCd" "certManager" "cloudnativePg" "envoyGateway" "keda" "mariadbOperator" "prometheus") }}
 {{- $block := index $.Values.operators $subKeyOperator }}
 {{- if and (kindIs "map" $block) (hasKey $block "create") (not (kindIs "bool" (index $block "create"))) }}
 {{- $kind := kindOf (index $block "create") }}
@@ -454,7 +454,7 @@ all eighteen vendored-CRD guards of its step 2 — so the resolution is stated o
 these two gates keep the LISTS in step, which the helper says nothing about.
 */}}
 {{- $operatorKeysOn := list }}
-{{- range $operator := (list "argoCd" "certManager" "envoyGateway" "keda" "mariadbOperator" "prometheus") }}
+{{- range $operator := (list "argoCd" "certManager" "cloudnativePg" "envoyGateway" "keda" "mariadbOperator" "prometheus") }}
 {{- $key := (include "platform.operator-create" (dict "context" $ "operator" $operator)) }}
 {{- if and $key (kindIs "map" $.Values.operators) (or (ne $key "operators.create") (kindIs "bool" (index $.Values.operators "create"))) }}
 {{- $operatorKeysOn = append $operatorKeysOn $key }}
