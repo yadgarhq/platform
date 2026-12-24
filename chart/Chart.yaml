@@ -104,3 +104,26 @@ dependencies:
     version: 29.27.0
     repository: https://prometheus-community.github.io/helm-charts
     condition: operators.prometheus.create,operators.create
+
+  # CLOUDNATIVEPG, THE POSTGRESQL OPERATOR (ADR-1638, memory P10a). `memory-db`
+  # and `wiki-db` run on PostgreSQL 17 or later, and this operator runs those
+  # clusters, next to mariadb-operator. Same condition shape as the five above.
+  #
+  # ITS CRDs ARE NOT VENDORED, unlike KEDA's and mariadb-operator's. ADR-0792
+  # permits an extracted CRD only when the property the estate needs cannot
+  # exist at release time, and upstream already annotates all eleven of these
+  # with `helm.sh/resource-policy: keep`. `cloudnative-pg.crds.create` in
+  # `values.yaml` is the switch, and `scripts/tests/test_cloudnative_pg.py`
+  # reddens the day upstream drops the annotation.
+  #
+  # PINNED TO 0.29.2 (operator 1.30.2, released 2026-11-17): the newest release
+  # at least 30 days old on 2026-12-24. Archive SHA-256
+  # 9df3f074ecaa8af10277ad155899470618ea9a565d7c7c48187bdc7887655960; operator
+  # image ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2 at
+  # sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913.
+  # GHSA-725c-v6f3-3fwv (low) is fixed only in 1.30.3: it needs a `monolith`
+  # import or non-default statement logging, and this estate uses neither.
+  - name: cloudnative-pg
+    version: 0.29.2
+    repository: https://cloudnative-pg.github.io/charts
+    condition: operators.cloudnativePg.create,operators.create

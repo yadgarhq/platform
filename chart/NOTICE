@@ -5,10 +5,11 @@ THIRD-PARTY CHARTS REDISTRIBUTED IN THIS PACKAGE
 
 `helm package -u` vendors each chart dependency that `Chart.yaml` declares into
 `charts/`, so every published `platform-<version>.tgz` carries their source. No
-packaged upstream chart includes its own LICENSE file, so each licence text is
-copied into `LICENSES/<name>-LICENSE` from the upstream repository at the tag
-that matches the pinned version. No upstream repository has a NOTICE file at
-that tag (checked 2026-11-03).
+packaged upstream chart includes its own LICENSE file except cloudnative-pg, so
+each licence text is copied into `LICENSES/<name>-LICENSE` from the upstream
+repository at the tag that matches the pinned version. No upstream repository
+has a NOTICE file at that tag (checked 2026-11-03; cloudnative-pg and cluster
+checked 2026-12-24).
 
 Each entry below gives the chart name, the pinned version, the licence, the
 source of the licence text, the file that holds it and the SHA-256 of that file.
@@ -78,3 +79,19 @@ source: https://github.com/prometheus-community/helm-charts/blob/prometheus-29.2
 file: LICENSES/prometheus-LICENSE
 sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
 includes: alertmanager, kube-state-metrics, prometheus-node-exporter, prometheus-pushgateway
+
+name: cloudnative-pg
+version: 0.29.2
+license: Apache-2.0
+source: https://github.com/cloudnative-pg/charts/blob/cloudnative-pg-v0.29.2/LICENSE
+file: LICENSES/cloudnative-pg-LICENSE
+sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+note: the packaged chart carries its own LICENSE too, with one extra leading blank line; this copy is the upstream repository's file at the tag. The operator it installs, ghcr.io/cloudnative-pg/cloudnative-pg 1.30.2, is Apache-2.0 as well.
+
+name: cluster
+version: 0.0.5
+license: Apache-2.0
+source: https://github.com/cloudnative-pg/grafana-dashboards/blob/cluster-v0.0.5/LICENSE
+file: LICENSES/cluster-LICENSE
+sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+inside: cloudnative-pg

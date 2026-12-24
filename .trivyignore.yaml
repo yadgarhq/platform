@@ -320,3 +320,62 @@ misconfigurations:
       has not yet. Rendered only by the estate pass
       (`chart/ci/estate-values.yaml`, yaadgaar #179).
     expired_at: 2027-01-08
+
+  # ── CLOUDNATIVEPG (chart 0.29.2, operator 1.30.2; memory P10a) ───────────
+  # Measured 2026-12-24 with trivy 0.74.0, an empty `TRIVY_CACHE_DIR` and
+  # `scripts/trivy_gate.py` from `actions@main`: these five, all on the one
+  # ClusterRole `chart/charts/cloudnative-pg/templates/rbac.yaml` renders, are
+  # the only new findings the dependency adds. Each is a permission the
+  # operator needs to run a PostgreSQL `Cluster`. The chart's
+  # `config.clusterWide: false` would narrow where the operator watches, but
+  # the same verbs stay on the ClusterRole, so it would not clear these
+  # findings; the install stays cluster-wide, as mariadb-operator's does.
+  - id: KSV-0041
+    paths:
+      - "chart/charts/cloudnative-pg/templates/rbac.yaml"
+    statement: >-
+      Upstream cloudnative-pg (chart 0.29.2) grants its ClusterRole
+      create/delete/get/list/patch/update/watch on `secrets`: the operator
+      creates each Cluster's superuser, application-user and replication
+      Secrets and its TLS Secrets. Inherent to what the operator does. Not an
+      estate-authored template (ADR-0847; upstream glob per plan D-A1).
+    expired_at: 2027-03-24
+  - id: KSV-0050
+    paths:
+      - "chart/charts/cloudnative-pg/templates/rbac.yaml"
+    statement: >-
+      Upstream cloudnative-pg (chart 0.29.2) grants its ClusterRole
+      create/get/list/patch/update/watch on `roles` and `rolebindings`: the operator
+      creates a Role and RoleBinding per Cluster for that Cluster's instance
+      pods. Inherent to the operator. Not an estate-authored template
+      (ADR-0847; upstream glob per plan D-A1).
+    expired_at: 2027-03-24
+  - id: KSV-0053
+    paths:
+      - "chart/charts/cloudnative-pg/templates/rbac.yaml"
+    statement: >-
+      Upstream cloudnative-pg (chart 0.29.2) grants its ClusterRole create on
+      `pods/exec`: the operator runs commands in instance pods (for example
+      during switchover and backup). Inherent to the operator. Not an
+      estate-authored template (ADR-0847; upstream glob per plan D-A1).
+    expired_at: 2027-03-24
+  - id: KSV-0056
+    paths:
+      - "chart/charts/cloudnative-pg/templates/rbac.yaml"
+    statement: >-
+      Upstream cloudnative-pg (chart 0.29.2) grants its ClusterRole
+      create/delete/get/list/patch/update/watch on `services`: the operator creates each
+      Cluster's read-write, read-only and read Services. Inherent to the
+      operator. Not an estate-authored template (ADR-0847; upstream glob per
+      plan D-A1).
+    expired_at: 2027-03-24
+  - id: KSV-0114
+    paths:
+      - "chart/charts/cloudnative-pg/templates/rbac.yaml"
+    statement: >-
+      Upstream cloudnative-pg (chart 0.29.2) grants its ClusterRole
+      get and patch on `mutatingwebhookconfigurations` and
+      `validatingwebhookconfigurations`: the operator injects its own CA into
+      its two webhook configurations at start-up. Not an estate-authored
+      template (ADR-0847; upstream glob per plan D-A1).
+    expired_at: 2027-03-24

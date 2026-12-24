@@ -893,6 +893,18 @@ mariadb-operator:
     # nobody notices moving, so it is written down rather than left implicit.
     enabled: false
 
+cloudnative-pg:
+  crds:
+    # ALREADY THE DEFAULT, and set explicitly for the reason the mariadb line
+    # above gives: a default relied on silently is a default nobody notices
+    # moving. TRUE here, unlike KEDA's and mariadb-operator's, because upstream
+    # annotates all eleven CloudNativePG CRDs with `helm.sh/resource-policy:
+    # keep`, so `helm uninstall` leaves them and every PostgreSQL `Cluster` in
+    # place. ADR-0792 therefore permits no vendored copy; the subchart renders
+    # its own CRDs. An adopter who manages these CRDs some other way sets this
+    # false (D80).
+    create: true
+
 # ── PROMETHEUS, THE SERVER THE MODULES' SCALEDOBJECTS QUERY (ADR-0820) ──────
 # INSTALLED WITH THE OPERATORS, under `operators.prometheus.create,
 # operators.create` in `Chart.yaml`, so it is ON in every release that installs

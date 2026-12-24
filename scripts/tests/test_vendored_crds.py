@@ -20,10 +20,10 @@ through the same path so one code path serves both sets. Each side is therefore 
 THE VENDORED SIDE IS FILTERED BY THE `# Source:` COMMENT, NOT BY `kind`. That
 distinction is the difference between a gate that is green on a correct tree and
 one that is red on its first run with nothing broken.
-`helm template platform chart/ --set operators.create=true` emits 27 CRDs, not 18:
-cert-manager contributes 6 and Argo CD 3 as ordinary subchart templates. Every
-vendored document carries `# Source: platform/templates/vendored-crds/` and none
-of the other nine does. The API group is asserted too, but as a CROSS-CHECK rather
+`helm template platform chart/ --set operators.create=true` emits 38 CRDs, not 18:
+cert-manager contributes 6, Argo CD 3 and CloudNativePG 11 as ordinary subchart
+templates. Every vendored document carries `# Source:
+platform/templates/vendored-crds/` and none of the other twenty does. The API group is asserted too, but as a CROSS-CHECK rather
 than as the filter — a vendored file that landed in the wrong directory would pass
 the group check and fail the path filter, and one that acquired an unexpected group
 would do the reverse.
@@ -206,11 +206,15 @@ RED_KEDA_MISSING = "clustercloudeventsources.eventing.keda.sh"
 # The render-count proofs of this step, from the plan's step 2. LITERALS. The two
 # renders that keep `operators.create` true carry seven objects more since the
 # bundled Prometheus (ADR-0820): its Namespace, ServiceAccount, ConfigMap,
-# ClusterRole, ClusterRoleBinding, Service and Deployment.
-EXPECTED_OPERATORS_OBJECTS = 190
-EXPECTED_OPERATORS_CRDS = 27
-EXPECTED_MARIADB_ONLY_OBJECTS = 161
-EXPECTED_MARIADB_ONLY_CRDS = 21
+# ClusterRole, ClusterRoleBinding, Service and Deployment. They carry 22 more
+# since CloudNativePG (memory P10a, measured 2026-12-24): its eleven CRDs, which
+# the subchart renders and nothing here vendors (ADR-0792: upstream marks them
+# `keep`), three ClusterRoles, a ClusterRoleBinding, two ConfigMaps, a
+# Deployment, a Service, a ServiceAccount and its two webhook configurations.
+EXPECTED_OPERATORS_OBJECTS = 212
+EXPECTED_OPERATORS_CRDS = 38
+EXPECTED_MARIADB_ONLY_OBJECTS = 183
+EXPECTED_MARIADB_ONLY_CRDS = 32
 EXPECTED_KEDA_ONLY_OBJECTS = 29
 EXPECTED_KEDA_ONLY_CRDS = 6
 
@@ -903,10 +907,10 @@ def test_the_chart_defaults_render_nothing():
 
 
 def test_the_operators_render_carries_the_eighteen_vendored_crds():
-    """190 objects and 27 CRDs, and BOTH numbers are the point.
+    """212 objects and 38 CRDs, and BOTH numbers are the point.
 
-    27 rather than 18 because cert-manager contributes 6 and Argo CD 3 as ordinary
-    subchart templates — which is why this gate's filter is the `# Source:` path
+    38 rather than 18 because cert-manager contributes 6, Argo CD 3 and
+    CloudNativePG 11 as ordinary subchart templates — which is why this gate's filter is the `# Source:` path
     and not `kind`. NO `--api-versions`: this render passes none, so a check that
     became reachable here would refuse rather than pass quietly.
     """
