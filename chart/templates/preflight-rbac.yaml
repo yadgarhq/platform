@@ -110,6 +110,12 @@ rules:
     resources: ["mariadbs"]
     verbs: ["create", "get", "delete"]
 {{- end }}
+{{- if has "cloudnative-pg" $probes }}
+  # The CloudNativePG dry run, on the same terms as the mariadb rule above.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["create", "get", "delete"]
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

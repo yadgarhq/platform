@@ -161,6 +161,9 @@ bootstrap:
 # parent chart's own adopter values, where `autoscaling.enabled` and
 # `database.create` are visible — a subchart cannot read a sibling's key, so an
 # explicit `true` there is the only place the truth can come from.
+# `probes.cnpg` is the same case for the CloudNativePG `Cluster` that `memory-db`
+# renders (yaadgaar 1131), and its explicit `true` also needs the target to serve
+# `postgresql.cnpg.io/v1` or the render is refused.
 #
 # TO DROP THE DIAGNOSTIC ENTIRELY, set `preflight.enabled: false` — it drops both
 # Jobs. An explicit `preflight.probes.certManager: false` or

@@ -1227,11 +1227,16 @@ preflight:
   #   probes.mariadb       unset -> FALSE. This chart renders no MariaDB CR, and a
   #                                 subchart cannot read the `-db` charts'
   #                                 `database.create`.
+  #   probes.cnpg          unset -> FALSE. This chart renders no CloudNativePG
+  #                                 `Cluster` either; `memory-db` and `wiki-db`
+  #                                 do (yaadgaar 1131). An explicit `true` also
+  #                                 turns on the render check on
+  #                                 `postgresql.cnpg.io/v1`.
   #
   # THE TWO OVERRIDE DIRECTIONS ARE NOT SYMMETRIC. An explicit `false` is ALWAYS
   # honoured: losing a diagnostic is a choice an adopter is entitled to make, and
   # it cannot produce the failure the tie exists to prevent. An explicit `true`
-  # splits. For `keda` and `mariadb` it is REQUIRED and it is the only way to
+  # splits. For `keda`, `mariadb` and `cnpg` it is REQUIRED and it is the only way to
   # enable those probes at all. For `certManager` and `envoyGateway` it is REFUSED
   # when their own toggle is false, because a probe for an operator whose objects
   # this install renders none of proves nothing and can only fail for the wrong
@@ -1457,6 +1462,40 @@ preflight:
     # it could not reach the webhook, which is the operator being ABSENT — and a
     # probe that reported it as "the message did not match" would name a string
     # comparison where the answer is "mariadb-operator is not running".
+    unreachableWebhook: failed calling webhook
+
+  # ── CLOUDNATIVEPG, PROBED THE WAY MARIADB IS (yaadgaar 1131) ───────────────
+  # A server-side dry run of a `Cluster` with no storage, and the probe requires
+  # the OPERATOR's refusal. The three message strings play the roles the mariadb
+  # block above describes, and are read in the same order.
+  #
+  # READ OFF THE SOURCE, NOT MEASURED, and stated as such: no dry run was sent to
+  # kind-yadgar to capture a body. The operator is
+  # ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2 (chart 0.29.2), and each string
+  # below names the file it was read from at tag v1.30.2.
+  cnpg:
+    # Served by `clusters.postgresql.cnpg.io` on kind-yadgar (2026-12-25).
+    apiVersion: postgresql.cnpg.io/v1
+    operatorImage: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2
+
+    # The API server's own prefix for a validating webhook's refusal:
+    # `admission webhook "vcluster.cnpg.io" denied the request: ...`. The
+    # webhook's NAME is left out for the mariadb block's two reasons: the `"`
+    # around it is `\"` on the wire, and the unreachable message names it too.
+    deniedBy: denied the request
+
+    # `internal/webhook/v1/cluster_webhook.go`, `validateStorageConfigurationSize`:
+    # a `Cluster` with no `spec.storage.size` and no pvcTemplate storage request
+    # is refused `field.Invalid(spec.storage.size, "", <this text>)` under
+    # `apierrors.NewInvalid`. CRD schema does NOT refuse the same object, because
+    # `spec.storage` has no `required` list — so only a running operator can
+    # produce this text. It carries no `"`, which would not match the escaped body.
+    validationMessage: Size not configured. Please add it, or a storage request in the pvcTemplate.
+
+    # The API server could not reach a webhook on `clusters`. CloudNativePG runs
+    # `mcluster.cnpg.io` (mutating) before `vcluster.cnpg.io`, both `failurePolicy:
+    # Fail`, 10s each (measured on kind-yadgar 2026-12-25), so with no operator the
+    # mutating one fails first, with this wording.
     unreachableWebhook: failed calling webhook
 
   # ── PROMETHEUS, PROBED BY WHAT IT ANSWERS (ADR-0820) ───────────────────────

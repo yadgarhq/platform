@@ -35,7 +35,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 CHART = REPO / "chart"
 ADOPTER_VALUES = REPO / "example" / "values.yaml"
-DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1")
+DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1", "postgresql.cnpg.io/v1")
 
 TEAMS_CHANGED = "yadgar.iam.user.teams-changed"
 # (user, direction): iam publishes, the gateway subscribes.

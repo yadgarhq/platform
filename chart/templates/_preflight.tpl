@@ -29,7 +29,7 @@ hatch blesses exactly what the rule above forbids.
     adopter is entitled to make, and it cannot produce the failure this rule
     exists to prevent.
   - An explicit `true` SPLITS. Where the probe has no tie a subchart can resolve —
-    `keda` and `mariadb`, whose objects OTHER charts render — it is REQUIRED, and
+    `keda`, `mariadb` and `cnpg`, whose objects OTHER charts render — it is REQUIRED, and
     it is the only way to enable that probe at all. Where the probe ties to one of
     this chart's own toggles it is REFUSED while that toggle is false, and the
     refusal names BOTH keys, because a refusal naming one leaves the reader to
@@ -103,6 +103,16 @@ The caller splits it.
       "operator" "cert-manager")) "true" -}}
 {{- $probes = append $probes "cert-manager" -}}
 {{- end -}}
+{{- /* CloudNativePG (yaadgaar 1131): its `Cluster` is the `-db` charts' object,
+so nothing here can resolve the tie and an explicit `true` is the only way in. */ -}}
+{{- if eq (include "platform.preflight.probe" (dict
+      "context" $context
+      "probe" "cnpg"
+      "tied" false
+      "owner" ""
+      "operator" "CloudNativePG")) "true" -}}
+{{- $probes = append $probes "cloudnative-pg" -}}
+{{- end -}}
 {{- if eq (include "platform.preflight.probe" (dict
       "context" $context
       "probe" "keda"
@@ -174,18 +184,18 @@ long as the caller would wait.
 `maxTime` IS 35 FOR THE PROBES, AND IT HAS TO EXCEED 30. Measured on kind-yadgar
 (2026-10-02): of what these probes create, cert-manager's Issuer and
 Certificate cross its VALIDATING webhook (30s); KEDA's ScaledObject and the
-mariadb-operator dry-run cross validating-only webhooks at 10s. NO PROBED
-CREATE CROSSES A MUTATING WEBHOOK: cert-manager's matches
-`certificaterequests` only, which no probe creates directly, so this probe
-never pays for both in the same request. Kubernetes caps any ONE webhook's
-timeout at 30, which is what `35` has to exceed HERE — NOT a chain of several.
-A request that crossed a mutating webhook
-and then a validating one would pay for both, one after the other (mutating
-webhooks run serially, validating ones in parallel), so an adopter whose own
-admission webhooks also match these kinds, or a future operator version that
-adds a mutating webhook where only a validating one exists today, can need more
-than 35s; this estate's own probes do not, measured. The 5 seconds over 30 is
-for the API server's own work.
+mariadb-operator dry-run cross validating-only webhooks at 10s. ONE PROBED
+CREATE CROSSES A MUTATING WEBHOOK: the CloudNativePG dry-run (yaadgaar 1131)
+crosses `mcluster.cnpg.io` and then `vcluster.cnpg.io`, each at 10s (measured on
+kind-yadgar 2026-12-25), and pays for both, one after the other (mutating
+webhooks run serially, then the validating ones in parallel): 20s, under 30.
+cert-manager's mutating webhook matches `certificaterequests` only, which no
+probe creates directly. Kubernetes caps any ONE webhook's timeout at 30, which
+is what `35` has to exceed HERE — the largest a probed request pays is that one
+cert-manager webhook, not the CNPG chain. An adopter whose own admission
+webhooks also match these kinds, or a future operator version that raises a
+webhook's timeout, can need more than 35s; this estate's own probes do not,
+measured. The 5 seconds over 30 is for the API server's own work.
 
 `cleanupMaxTime` IS 5. The cleanup only DELETEs, which no webhook here intercepts,
 so a healthy answer takes milliseconds. It is small because it is paid INSIDE the

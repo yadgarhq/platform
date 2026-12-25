@@ -65,11 +65,12 @@ or one loop written out inline; each runs to `preflight.timeoutSeconds`.
   keda              3 loops (Deployment, ScaledObject removals; ScaledObject
                     await), 2 objects
   mariadb-operator  0 loops (one dry-run POST), 0 objects
+  cloudnative-pg    0 loops (one dry-run POST), 0 objects
   prometheus        1 loop (its own, charged poll + --max-time per attempt), 0
 A probe missing from this dict fails the render rather than costing nothing.
 `test_hook_deadlines.py` recounts both numbers off the RENDERED script.
 */}}
-{{- $shape := dict "cert-manager" (list 4 3) "keda" (list 3 2) "mariadb-operator" (list 0 0) "prometheus" (list 1 0) }}
+{{- $shape := dict "cert-manager" (list 4 3) "cloudnative-pg" (list 0 0) "keda" (list 3 2) "mariadb-operator" (list 0 0) "prometheus" (list 1 0) }}
 {{- $loops := 0 }}
 {{- $objects := 0 }}
 {{- range $probes }}
@@ -639,6 +640,85 @@ spec:
                 fi
               }
 {{- end }}
+{{- if has "cloudnative-pg" $probes }}
+
+              # ── CloudNativePG (yaadgaar 1131) ─────────────────────────────
+              # THE MARIADB PROBE'S SHAPE, READ THE SAME WAY AND IN THE SAME
+              # ORDER. A server-side dry run of a `Cluster` with no storage. CRD
+              # schema admits it — `spec.storage` carries no `required` list and
+              # `spec.instances` defaults to 1 — and CloudNativePG's own
+              # validating webhook refuses it. A probe `Cluster` that was valid
+              # would be an instance pod with a volume, far too heavy for this.
+              #
+              # ONLY THE OPERATOR'S OWN REFUSAL IS HEALTHY. The three strings are
+              # recorded under `preflight.cnpg` in `values.yaml`:
+              #
+              #   $CNPG_UNREACHABLE  the API server could not reach a webhook on
+              #                      this kind. CloudNativePG configures two, and
+              #                      the MUTATING one runs first, so on a cluster
+              #                      with no operator its failure is the answer.
+              #                      Checked FIRST, so the message names the
+              #                      operator rather than a string comparison.
+              #   $CNPG_DENIED_BY    a webhook refused the object.
+              #   $CNPG_VALIDATION   the operator's OWN validation text. CRD
+              #                      schema refusals come from the API server with
+              #                      no operator running, and fail this arm.
+              #
+              # `test_the_cnpg_probe_takes_only_the_operators_own_refusal_as_healthy`
+              # RUNS this function over one answer per reading, built the way the
+              # API server builds a body, so the order and the escaping are both
+              # asserted by behaviour.
+              CNPG_UNREACHABLE={{ $preflight.cnpg.unreachableWebhook | squote }}
+              CNPG_DENIED_BY={{ $preflight.cnpg.deniedBy | squote }}
+              CNPG_VALIDATION={{ $preflight.cnpg.validationMessage | squote }}
+
+              probe_cnpg() {
+                # `dryRun=All`: validated by every admission plugin, then
+                # DISCARDED. Nothing is persisted and nothing needs cleaning up.
+                clusters="/apis/{{ $preflight.cnpg.apiVersion }}/namespaces/$ns/clusters?dryRun=All"
+
+                cluster_body=$(cat <<JSON
+              {"apiVersion":"{{ $preflight.cnpg.apiVersion }}","kind":"Cluster",
+               "metadata":{"name":"$PROBE_NAME"},
+               "spec":{"instances":1}}
+              JSON
+              )
+                request POST "$clusters" "$cluster_body"
+
+                if [ "$STATUS" = "000" ]; then
+                  echo "preflight: CloudNativePG could not be probed: its dry-run POST got no answer within ${REQUEST_MAX_TIME}s, or its connection to the API server failed (curl's error is above), so this run shows nothing about CloudNativePG in either direction." >&2
+                  return 1
+                fi
+
+                if [ "$STATUS" = "201" ]; then
+                  echo "preflight: CloudNativePG ADMITTED a Cluster with no storage." >&2
+                  echo "preflight: this probe depends on that object being invalid, so the probe itself is wrong at this operator version rather than the cluster being healthy." >&2
+                  return 1
+                fi
+
+                if grep -qF "$CNPG_UNREACHABLE" "$body"; then
+                  echo "preflight: the API server could not reach the admission webhook that intercepted this Cluster." >&2
+                  echo "preflight: CloudNativePG configures a webhook on this kind, so its CONTROLLER is not running; the body below names the webhook that was unreachable." >&2
+                  cat "$body" >&2
+                  return 1
+                fi
+
+                if ! grep -qF "$CNPG_DENIED_BY" "$body"; then
+                  echo "preflight: the rejection did not come from CloudNativePG's admission webhook." >&2
+                  echo "preflight: expected a message containing: $CNPG_DENIED_BY" >&2
+                  echo "preflight: a refusal from CRD schema validation would read like this, and the API server performs that with no operator running." >&2
+                  cat "$body" >&2
+                  return 1
+                fi
+
+                if ! grep -qF "$CNPG_VALIDATION" "$body"; then
+                  echo "preflight: the webhook answered, but not with CloudNativePG's own validation message." >&2
+                  echo "preflight: expected a message containing: $CNPG_VALIDATION" >&2
+                  cat "$body" >&2
+                  return 1
+                fi
+              }
+{{- end }}
 {{- if has "prometheus" $probes }}
 
               # ── Prometheus ────────────────────────────────────────────────
@@ -714,6 +794,9 @@ spec:
 {{- end }}
 {{- if has "mariadb-operator" $probes }}
                   mariadb-operator) probe_mariadb ;;
+{{- end }}
+{{- if has "cloudnative-pg" $probes }}
+                  cloudnative-pg) probe_cnpg ;;
 {{- end }}
 {{- if has "prometheus" $probes }}
                   prometheus) probe_prometheus ;;

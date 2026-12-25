@@ -144,7 +144,7 @@ README = REPO / "README.md"
 # `test_render_checks.py` owns the count of what the chart declares; this is the
 # independent restatement that disagrees with it when somebody moves one and not
 # the other.
-DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1")
+DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1", "postgresql.cnpg.io/v1")
 
 # `--api-versions <group>` for each of them, spliced into every render below.
 API_VERSIONS = tuple(

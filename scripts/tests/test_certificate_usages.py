@@ -72,7 +72,7 @@ ADOPTER_VALUES = REPO / "example" / "values.yaml"
 # `helm template` never populates a CRD-backed group in `.Capabilities.APIVersions`,
 # so every render below would be refused by `chart/templates/render-checks.yaml`
 # before a single Certificate exists to examine.
-DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1")
+DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1", "postgresql.cnpg.io/v1")
 API_VERSIONS = tuple(
     part for group in DECLARED_API_VERSIONS for part in ("--api-versions", group)
 )

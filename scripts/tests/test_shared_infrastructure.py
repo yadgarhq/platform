@@ -65,7 +65,7 @@ ADOPTER_VALUES = REPO / "example" / "values.yaml"
 # checks stopped existing. `test_render_checks.py` owns the count of what the
 # chart declares; this is the independent restatement that disagrees with it when
 # somebody moves one and not the other.
-DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1")
+DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1", "postgresql.cnpg.io/v1")
 
 # ── WHAT THIS STEP ADDS, WRITTEN DOWN ────────────────────────────────────────
 # Counts are LITERALS for the reason every expected number in this estate is one:

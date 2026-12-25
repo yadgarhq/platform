@@ -73,7 +73,7 @@ RELEASE_NAMESPACE = "yadgar"
 # same reason: the adopter values this suite renders with turn on the
 # certificate and Gateway-listener halves too, and `templates/render-checks.yaml`
 # refuses a bare render of either before a single object exists to inspect.
-DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1")
+DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1", "postgresql.cnpg.io/v1")
 API_VERSIONS = tuple(
     part for group in DECLARED_API_VERSIONS for part in ("--api-versions", group)
 )
