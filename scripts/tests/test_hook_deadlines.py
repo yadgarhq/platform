@@ -53,6 +53,7 @@ OPERATORS_NAMESPACE = "yadgar-operators"
 API_VERSIONS = (
     "--api-versions", "cert-manager.io/v1",
     "--api-versions", "gateway.envoyproxy.io/v1alpha1",
+    "--api-versions", "postgresql.cnpg.io/v1",
 )
 
 # EVERY SCRIPT VARIANT AT ONCE. The adopter values turn on cert-manager's probe and
@@ -62,7 +63,7 @@ API_VERSIONS = (
 EVERY_VARIANT_ON = (
     "--set",
     "preflight.probes.keda=true,preflight.probes.mariadb=true,"
-    "preflight.probes.prometheus=true,bootstrap.iamKeys.create=true",
+    "preflight.probes.prometheus=true,preflight.probes.cnpg=true,bootstrap.iamKeys.create=true",
 )
 
 HOOK_ANNOTATIONS = ("helm.sh/hook", "argocd.argoproj.io/hook")
@@ -97,12 +98,14 @@ PROBE_DEADLINE_MARGIN_SECONDS = 300
 # Kubernetes caps ONE admission webhook's `timeoutSeconds` at 30. Measured on
 # kind-yadgar (2026-10-02): of what these probes create, cert-manager's Issuer
 # and Certificate cross its VALIDATING webhook (30s); KEDA's ScaledObject and
-# the mariadb dry-run cross validating-only webhooks at 10s. NO PROBED CREATE
-# CROSSES A MUTATING WEBHOOK: cert-manager's matches `certificaterequests`
-# only, which no probe creates directly. So today this is the largest SINGLE
-# webhook any probed request can cross, not a sum over a mutating-then-
-# validating chain; an adopter whose own admission webhooks also match these
-# kinds could need more.
+# the mariadb dry-run cross validating-only webhooks at 10s. ONE PROBED CREATE
+# CROSSES A MUTATING WEBHOOK, the CloudNativePG dry run (yaadgaar 1131): measured
+# on kind-yadgar 2026-12-25, `mcluster.cnpg.io` and then `vcluster.cnpg.io`, each
+# at 10s and `failurePolicy: Fail`, so that request can pay 20s, one after the
+# other. cert-manager's mutating webhook matches `certificaterequests` only,
+# which no probe creates directly. So 30 is still the largest any probed request
+# can pay — the single cert-manager webhook, above the CNPG chain's 20 — and an
+# adopter whose own admission webhooks also match these kinds could need more.
 LARGEST_WEBHOOK_TIMEOUT_SECONDS = 30
 
 # The Job controller's pod-failure backoff: 10s, doubled per failure, capped at six
@@ -699,7 +702,7 @@ def sync_timeout_floor_failures(iam_keys_create: bool, preflight_timeout_seconds
     """The ADR-0830 floor for one `iamKeys.create` variant, against the one
     `controller.sync.timeout.seconds` both consumers currently carry. PURE."""
     overrides = (
-        "preflight.probes.keda=true,preflight.probes.mariadb=true,"
+        "preflight.probes.keda=true,preflight.probes.mariadb=true,preflight.probes.cnpg=true,"
         f"preflight.probes.prometheus=true,bootstrap.iamKeys.create={str(iam_keys_create).lower()}"
     )
     if preflight_timeout_seconds is not None:

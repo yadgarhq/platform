@@ -40,7 +40,7 @@ HELPER = "templates/_hostname.tpl"
 
 # The same literal restatement every suite in this directory carries; see
 # `test_shared_infrastructure.py` for why it is not derived from the chart.
-DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1")
+DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1", "postgresql.cnpg.io/v1")
 
 EDGE_CERTIFICATE = yaml.safe_load((CHART / "values.yaml").read_text())["edgeTLS"]["name"]
 

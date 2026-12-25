@@ -165,6 +165,8 @@ EXTRAS = (
     "preflight.probes.mariadb",
     "preflight.probes.prometheus",
     "preflight.probes.envoyGateway",
+    # Yaadgaar 1131: the CloudNativePG probe, unset by default like the others.
+    "preflight.probes.cnpg",
     # `values.yaml` ships `edgeTLS.issuerRef: {}`, empty — the two keys the
     # template `required`s are declared here rather than left open.
     "edgeTLS.issuerRef.name",
@@ -532,7 +534,7 @@ def test_enabled_and_the_five_probes_and_seven_operator_creates_are_declared():
     assert schema_node(schema, "enabled") == {}
     for operator in ("certManager", "keda", "mariadbOperator", "envoyGateway", "argoCd", "prometheus", "cloudnativePg"):
         assert schema_node(schema, f"operators.{operator}.create") == {}, operator
-    for probe in ("certManager", "keda", "mariadb", "prometheus", "envoyGateway"):
+    for probe in ("certManager", "keda", "mariadb", "prometheus", "envoyGateway", "cnpg"):
         assert schema_node(schema, f"preflight.probes.{probe}") == {}, probe
 
 

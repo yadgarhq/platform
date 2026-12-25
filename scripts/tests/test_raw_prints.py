@@ -43,7 +43,11 @@ REPO = Path(__file__).resolve().parents[2]
 CHART = REPO / "chart"
 TEMPLATES = CHART / "templates"
 ESTATE_VALUES = CHART / "ci" / "estate-values.yaml"
-API_VERSIONS = ("--api-versions", "cert-manager.io/v1", "--api-versions", "gateway.envoyproxy.io/v1alpha1")
+API_VERSIONS = (
+    "--api-versions", "cert-manager.io/v1",
+    "--api-versions", "gateway.envoyproxy.io/v1alpha1",
+    "--api-versions", "postgresql.cnpg.io/v1",
+)
 
 CONTROL = re.compile(r"^(if|else|end|range|with|define|block|break|continue|fail)\b|^\$\w+\s*:?=")
 ENCODERS = {"toYaml", "toJson", "quote", "int", "int64", "b64enc"}
@@ -69,6 +73,8 @@ ALLOWLIST: dict[tuple[str, str], str] = {
         "renders nothing or fails",
     ("render-checks.yaml", 'include "platform.require-api" (dict "context" $ "apiVersion" "gateway.envoyproxy.io/v1alpha1" "operator" "Envoy Gateway" "toggle" "gatewayListener.create")'):
         "renders nothing or fails",
+    ("render-checks.yaml", 'include "platform.require-api" (dict "context" $ "apiVersion" "postgresql.cnpg.io/v1" "operator" "CloudNativePG" "toggle" "preflight.probes.cnpg")'):
+        "renders nothing or fails",
     # INSIDE SHELL SCRIPTS AND JSON BODIES, where `toYaml` cannot go.
     ("admin-bootstrap-token.yaml", "$bootstrap.adminToken.secretName"): ONE_LINE,
     ("envoy-gateway-probe.yaml", 'join " " $probes'): "probe names, every one a literal `_preflight.tpl` appends",
@@ -81,6 +87,10 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("preflight.yaml", "$preflight.certManager.apiVersion"): ONE_LINE,
     ("preflight.yaml", "$preflight.image | squote"): ONE_LINE,
     ("preflight.yaml", "$preflight.keda.apiVersion"): ONE_LINE,
+    ("preflight.yaml", "$preflight.cnpg.unreachableWebhook | squote"): ONE_LINE,
+    ("preflight.yaml", "$preflight.cnpg.deniedBy | squote"): ONE_LINE,
+    ("preflight.yaml", "$preflight.cnpg.validationMessage | squote"): ONE_LINE,
+    ("preflight.yaml", "$preflight.cnpg.apiVersion"): ONE_LINE,
     ("preflight.yaml", "$preflight.mariadb.unreachableWebhook | squote"): ONE_LINE,
     ("preflight.yaml", "$preflight.mariadb.deniedBy | squote"): ONE_LINE,
     ("preflight.yaml", "$preflight.mariadb.validationMessage | squote"): ONE_LINE,
@@ -327,6 +337,10 @@ SHAPES = [
     ("preflight: {pollSeconds: \"3" + PAYLOAD + "\"}", "`preflight.pollSeconds`"),
     ("preflight: {certManager: {apiVersion: \"cert-manager.io/v1" + PAYLOAD + "\"}}", "`preflight.certManager.apiVersion`"),
     ("preflight: {keda: {apiVersion: \"keda.sh/v1alpha1" + PAYLOAD + "\"}}", "`preflight.keda.apiVersion`"),
+    ("preflight: {cnpg: {apiVersion: \"postgresql.cnpg.io/v1" + PAYLOAD + "\"}}", "`preflight.cnpg.apiVersion`"),
+    ("preflight: {cnpg: {deniedBy: \"denied" + PAYLOAD + "\"}}", "`preflight.cnpg.deniedBy`"),
+    ("preflight: {cnpg: {validationMessage: \"Size" + PAYLOAD + "\"}}", "`preflight.cnpg.validationMessage`"),
+    ("preflight: {cnpg: {unreachableWebhook: \"failed" + PAYLOAD + "\"}}", "`preflight.cnpg.unreachableWebhook`"),
     ("preflight: {mariadb: {apiVersion: \"k8s.mariadb.com/v1alpha1" + PAYLOAD + "\"}}", "`preflight.mariadb.apiVersion`"),
     ("preflight: {mariadb: {deniedBy: \"denied" + PAYLOAD + "\"}}", "`preflight.mariadb.deniedBy`"),
     ("preflight: {mariadb: {validationMessage: \"either" + PAYLOAD + "\"}}", "`preflight.mariadb.validationMessage`"),

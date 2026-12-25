@@ -148,11 +148,12 @@ ADOPTER_VALUES = REPO / "example" / "values.yaml"
 # unquoted that is not of its kind), moving it to 27. Yaadgaar 544 and 545 added
 # one (a broker JSON patch, `$tplYaml` or reloader key that is not the chart's
 # own), moving it to 28. Yaadgaar 553 added one (a broker object or container
-# merge outside its allowlist), moving it to 29.
-EXPECTED_RENDER_CHECKS = 29
+# merge outside its allowlist), moving it to 29. Yaadgaar 1131 added one CAPABILITY
+# check (`postgresql.cnpg.io/v1` behind `preflight.probes.cnpg`), moving it to 30.
+EXPECTED_RENDER_CHECKS = 30
 # The denominator of the `--api-versions` construction, which exercises the
 # capability checks and only those. `EXPECTED_CHECKS` below names them.
-EXPECTED_CAPABILITY_CHECKS = 2
+EXPECTED_CAPABILITY_CHECKS = 3
 # FOURTEEN: the mixed-release refusal, the type arm of its toggle list (ledger
 # 1121, root only for the register arms' reason), the TWO ARMS of the `operators` shape refusal
 # — a deleted key, refused wherever this chart runs, and a present non-map,
@@ -227,7 +228,17 @@ EXPECTED_CHECKS = {
     # anywhere, which is exactly the adopter state this check exists to refuse.
     # `test_shared_infrastructure.py` asserts the two decoys are absent.
     "gateway.envoyproxy.io/v1alpha1": "Envoy Gateway",
+    # THE PROBE'S OWN GROUP (yaadgaar 1131). This chart renders no `Cluster`; the
+    # `-db` charts do, and carry their own check on this group. What this chart
+    # sends is the preflight's dry-run `Cluster`, so the check sits behind
+    # `preflight.probes.cnpg` and never behind `operators.cloudnativePg.create`,
+    # whose release is the one that registers the group.
+    "postgresql.cnpg.io/v1": "CloudNativePG",
 }
+
+# The values that reach every capability check at once: the adopter values reach
+# the first two, and only an explicit `probes.cnpg` reaches the third.
+EVERY_CAPABILITY_CHECK_ON = ("-f", str(ADOPTER_VALUES), "--set", "preflight.probes.cnpg=true")
 
 # The number of checks the throwaway fixture declares, and it is a LITERAL for the
 # same reason — `len(declared_checks(fixture))` would agree with a fixture whose
@@ -733,7 +744,7 @@ def test_the_harness_exercises_one_red_green_pair_per_declared_check(tmp_path):
     refuses whatever the target holds and proves nothing about the check.
     """
     exercise_one_pair_per_declared_check(
-        CHART, ("-f", str(ADOPTER_VALUES)), EXPECTED_CAPABILITY_CHECKS, tmp_path
+        CHART, EVERY_CAPABILITY_CHECK_ON, EXPECTED_CAPABILITY_CHECKS, tmp_path
     )
 
 
@@ -1053,11 +1064,11 @@ def test_the_values_check_is_declared_BEFORE_the_capability_checks():
 
 
 def test_deleting_the_values_check_reddens_the_count(tmp_path):
-    """RED AT 2: the `fail` half of the count, watched going red.
+    """RED AT 3: the `fail` half of the count, watched going red.
 
-    Deletes the mixed-release check and leaves the two capability checks standing, so
-    the total falls to two — the number this file carried before step 3 of
-    `plans/the-operators-toggle.md`. Without this, a deleted values check leaves a
+    Deletes the mixed-release check and leaves the three capability checks standing,
+    so the total falls to three (two before yaadgaar 1131 added the CloudNativePG
+    check, which is declared below the values checks). Without this, a deleted values check leaves a
     harness that counts what it happens to find and reports a pass.
     """
     copy = tmp_path / "chart"
@@ -1065,7 +1076,7 @@ def test_deleting_the_values_check_reddens_the_count(tmp_path):
     template = copy / "templates" / "render-checks.yaml"
     original = template.read_text()
     # Everything above the first capability check goes, which is the values check and
-    # the header comment; the two capability checks below it stay standing.
+    # the header comment; the three capability checks below it stay standing.
     first_capability_check = original.index(CERT_MANAGER_GUARD)
     assert DIRECT_FAIL.search(original).start() < first_capability_check, original[:400]
     template.write_text(original[first_capability_check:])
@@ -1076,7 +1087,7 @@ def test_deleting_the_values_check_reddens_the_count(tmp_path):
     assert failures, "the values check was deleted and the count said nothing"
     assert (
         f"expected {EXPECTED_RENDER_CHECKS} render checks declared in "
-        f"templates/render-checks.yaml, found 2" in message
+        f"templates/render-checks.yaml, found 3" in message
     ), message
     assert f"expected {EXPECTED_VALUES_CHECKS} values checks, found 0" in message, message
 
@@ -1197,7 +1208,11 @@ def test_the_guard_names_every_OTHER_create_toggle_the_values_file_carries():
 
 # The groups Kubernetes serves without a CRD, among the ones this chart renders.
 BUILTIN_GROUPS = {"", "apps", "batch", "rbac.authorization.k8s.io", "networking.k8s.io", "policy"}
-CRD_APIS = ("--api-versions", "cert-manager.io/v1", "--api-versions", "gateway.envoyproxy.io/v1alpha1")
+CRD_APIS = (
+    "--api-versions", "cert-manager.io/v1",
+    "--api-versions", "gateway.envoyproxy.io/v1alpha1",
+    "--api-versions", "postgresql.cnpg.io/v1",
+)
 # What a toggle needs beside itself to render at all.
 TOGGLE_ALONE_EXTRA = {
     "edgeTLS": ("--set", "edgeTLS.issuerRef.name=edge-issuer,edgeTLS.issuerRef.kind=ClusterIssuer"),
@@ -1381,3 +1396,48 @@ def test_one_and_several_keys_read_in_the_right_number():
     assert "nats.create, valkey.create render no CRD-backed kind, and they are refused" in several, several
     one = render(CHART, "--set", "operators.create=true,certificates.create=true").stderr
     assert "certificates.create renders objects whose kind" in one, one
+
+
+# ── THE CLOUDNATIVEPG CHECK FOLLOWS THE PROBE, NEVER THE OPERATOR (yaadgaar 1131) ─
+# Both cases pass `--api-versions` for the other two groups and NOT for
+# `postgresql.cnpg.io/v1`, which is a fresh cluster before the operator's release
+# has registered it.
+
+OTHER_GROUPS = (
+    "--api-versions", "cert-manager.io/v1",
+    "--api-versions", "gateway.envoyproxy.io/v1alpha1",
+    *FILLER_API_VERSIONS,
+)
+
+
+def test_the_cnpg_check_refuses_the_probe_on_a_cluster_without_the_group():
+    red = render(CHART, *OTHER_GROUPS, "-f", str(ADOPTER_VALUES), "--set", "preflight.probes.cnpg=true")
+    assert red.returncode != 0, "the probe rendered against a cluster with no postgresql.cnpg.io/v1"
+    for named in ("postgresql.cnpg.io/v1", "CloudNativePG", "preflight.probes.cnpg"):
+        assert named in red.stderr, red.stderr
+
+
+def test_the_cnpg_check_is_quiet_when_the_preflight_is_off():
+    """No Job, no dry run: nothing this render sends needs the group."""
+    green = render(
+        CHART, *OTHER_GROUPS, "-f", str(ADOPTER_VALUES),
+        "--set", "preflight.probes.cnpg=true", "--set", "preflight.enabled=false",
+    )
+    assert green.returncode == 0, green.stderr
+
+
+def test_installing_the_operator_is_never_refused_by_the_cnpg_check():
+    """`argocd`'s `cloudnative-pg` Application: the release that REGISTERS the group.
+
+    A check behind `operators.cloudnativePg.create` would refuse this release on
+    every fresh cluster, because the group arrives with it. This is the render that
+    Application makes, bare, and it must render the operator.
+    """
+    green = render(
+        CHART,
+        "--set", "operators.cloudnativePg.create=true",
+        "--set", "operators.create=false",
+    )
+    assert green.returncode == 0, green.stderr
+    kinds = {document.get("kind") for document in objects(green.stdout)}
+    assert "Deployment" in kinds, kinds

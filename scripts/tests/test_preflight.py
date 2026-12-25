@@ -91,7 +91,7 @@ ADOPTER_VALUES = REPO / "example" / "values.yaml"
 # `test_render_checks.py` owns the count of what the chart declares; this is the
 # independent restatement that disagrees with it when somebody moves one and not
 # the other.
-DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1")
+DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1", "postgresql.cnpg.io/v1")
 
 # `--api-versions <group>` for each of them, spliced into every render below.
 API_VERSIONS = tuple(
@@ -170,14 +170,16 @@ EXPECTED_OPERATORS_AT_R3_BOTH = ["cert-manager", "keda", "mariadb-operator"]
 EXPECTED_AGREEMENT_PAIRS_AT_R2 = 2
 # `probes.prometheus` joins them (ADR-0820): the module ScaledObjects that need
 # Prometheus are sibling charts' objects, so nothing here can resolve its tie.
-EXPECTED_DEFAULT_FALSE_PROBES = ["keda", "mariadb", "prometheus"]
+# `probes.cnpg` joins them too (yaadgaar 1131): the CNPG `Cluster` is the `-db`
+# charts' object, and this chart renders none.
+EXPECTED_DEFAULT_FALSE_PROBES = ["cnpg", "keda", "mariadb", "prometheus"]
 
 # The explicit-`true` outcomes from step 5b: `probes.keda` and `probes.mariadb`
 # HONOURED, `probes.certManager` and `probes.envoyGateway` REFUSED beside their own
 # false toggles. The honoured number does NOT move with this step — the fourth probe
 # ties to one of this chart's own toggles, so its explicit `true` is refused rather
 # than honoured.
-EXPECTED_HONOURED_EXPLICIT_TRUES = 3
+EXPECTED_HONOURED_EXPLICIT_TRUES = 4
 EXPECTED_REFUSED_EXPLICIT_TRUES = 2
 
 # The explicit-`false` override, and only where it DISCRIMINATES. `probes.keda` and
@@ -211,6 +213,7 @@ PROBE_RULES = {
     "cert-manager": {"cert-manager.io": ["certificates", "issuers"]},
     "keda": {"apps": ["deployments"], "keda.sh": ["scaledobjects"]},
     "mariadb-operator": {"k8s.mariadb.com": ["mariadbs"]},
+    "cloudnative-pg": {"postgresql.cnpg.io": ["clusters"]},
 }
 
 EXPECTED_PREFLIGHT_SERVICE_ACCOUNTS = 1
@@ -564,6 +567,7 @@ PROBE_BODY_KINDS = {
     "cert-manager": [("cert-manager.io/v1", "Issuer"), ("cert-manager.io/v1", "Certificate")],
     "keda": [("apps/v1", "Deployment"), ("keda.sh/v1alpha1", "ScaledObject")],
     "mariadb-operator": [("k8s.mariadb.com/v1alpha1", "MariaDB")],
+    "cloudnative-pg": [("postgresql.cnpg.io/v1", "Cluster")],
     "prometheus": [],
     "envoy-gateway": [
         ("gateway.envoyproxy.io/v1alpha1", "EnvoyProxy"),
@@ -573,7 +577,7 @@ PROBE_BODY_KINDS = {
 
 # Every label the two Jobs can carry, with every probe on. Asserted, so the gate
 # cannot pass having followed fewer labels than exist.
-EXPECTED_LABELS_FOLLOWED = 5
+EXPECTED_LABELS_FOLLOWED = 6
 
 # `keda) probe_keda ;;`: the label, and the function its arm runs.
 PROBE_CASE_ARM = re.compile(r"^[ ]*(?P<label>[a-z][a-z-]*)\) (?P<function>probe_\w+) ;;$", re.MULTILINE)
@@ -627,7 +631,8 @@ def every_probe_on_scripts(chart: Path = CHART) -> dict[str, str]:
     documents = adopter_render(
         chart,
         "--set",
-        "preflight.probes.keda=true,preflight.probes.mariadb=true,preflight.probes.prometheus=true",
+        "preflight.probes.keda=true,preflight.probes.mariadb=true,preflight.probes.prometheus=true,"
+        "preflight.probes.cnpg=true",
     )
     return {
         PREFLIGHT_JOB: preflight_script(documents),
@@ -707,6 +712,7 @@ PROBE_AWAITS = {
     "cert-manager": [("cert-manager.io/v1", "Certificate", "Ready", "True", "cert-manager")],
     "keda": [("keda.sh/v1alpha1", "ScaledObject", "Ready", "True|False", "KEDA")],
     "mariadb-operator": [],
+    "cloudnative-pg": [],
     "prometheus": [],
     "envoy-gateway": [
         ("gateway.networking.k8s.io/v1", "Gateway", "Programmed", "True", "Envoy Gateway"),
@@ -1036,7 +1042,12 @@ def agreement_failures(tmp_path: Path) -> list[str]:
     pairs += 1
 
     for probe in EXPECTED_DEFAULT_FALSE_PROBES:
-        operator = {"keda": "keda", "mariadb": "mariadb-operator", "prometheus": "prometheus"}[probe]
+        operator = {
+            "cnpg": "cloudnative-pg",
+            "keda": "keda",
+            "mariadb": "mariadb-operator",
+            "prometheus": "prometheus",
+        }[probe]
         if operator in on:
             failures.append(
                 f"preflight.probes.{probe} is unset and this chart renders nothing "
@@ -1179,6 +1190,7 @@ def test_an_explicit_true_is_honoured_for_the_probes_no_sibling_can_resolve(tmp_
         ("keda", "keda"),
         ("mariadb", "mariadb-operator"),
         ("prometheus", "prometheus"),
+        ("cnpg", "cloudnative-pg"),
     ):
         values = overrides(
             tmp_path / f"{probe}-on.yaml", f"preflight:\n  probes:\n    {probe}: true\n"
@@ -1524,6 +1536,20 @@ def test_the_preflight_role_follows_the_probes_the_render_enables(tmp_path):
     )
     failures = rbac_failures(
         adopter_render(CHART, "-f", str(values)), EXPECTED_OPERATORS_AT_R3_BOTH
+    )
+    assert failures == [], "\n".join(failures)
+
+
+def test_the_preflight_role_carries_the_cnpg_rule_only_where_its_probe_is_on(tmp_path):
+    """R3 with `probes.cnpg` true: cert-manager and CloudNativePG, and nothing else.
+
+    `create` on `clusters.postgresql.cnpg.io` is the one verb the dry run exercises;
+    `get` and `delete` are the sibling rules' shape, for the reason the mariadb rule
+    records beside itself in `preflight-rbac.yaml`.
+    """
+    values = overrides(tmp_path / "cnpg-on.yaml", "preflight:\n  probes:\n    cnpg: true\n")
+    failures = rbac_failures(
+        adopter_render(CHART, "-f", str(values)), ["cert-manager", "cloudnative-pg"]
     )
     assert failures == [], "\n".join(failures)
 
@@ -4725,9 +4751,9 @@ def test_the_census_of_what_this_suite_examined(tmp_path, capsys):
         "probes at R3 (keda+mariadb true)": EXPECTED_PROBES_AT_R3_BOTH,
         "denominator at R3 (keda+mariadb true)": EXPECTED_PROBES_AT_R3_BOTH,
         "probe/toggle pairs at R2": 2,
-        "default-false probes asserted at R2": 3,
+        "default-false probes asserted at R2": 4,
         "discriminating explicit-false overrides": 2,
-        "honoured explicit trues": 3,
+        "honoured explicit trues": 4,
         "refused explicit trues": 2,
         # cert-manager two (its own group, and the named probe Secret), KEDA two
         # (its own group and `apps`), mariadb one.
@@ -5347,6 +5373,7 @@ RESOURCE_KINDS = {
     "apps/v1 deployments": "Deployment",
     "keda.sh/v1alpha1 scaledobjects": "ScaledObject",
     "k8s.mariadb.com/v1alpha1 mariadbs": "MariaDB",
+    "postgresql.cnpg.io/v1 clusters": "Cluster",
     "gateway.networking.k8s.io/v1 gateways": "Gateway",
     "gateway.envoyproxy.io/v1alpha1 envoyproxies": "EnvoyProxy",
 }
@@ -5724,3 +5751,293 @@ def test_the_executed_await_gate_refuses_every_recorded_mutation(tmp_path, capsy
                 f"{census['labels driven']} / {census['awaits reached']}"
             )
     assert len(rows) == 1 + len(AWAIT_GATE_MUTATIONS) == 6
+
+
+# ── THE CLOUDNATIVEPG PROBE (yaadgaar 1131) ──────────────────────────────────
+#
+# THE MARIADB PROBE'S SHAPE, AND ITS GATES ARE RUN RATHER THAN READ. A server-side
+# dry run of a `Cluster` with no storage, which CRD schema admits (`spec.storage`
+# carries no `required` list, and `spec.instances` defaults to 1) and which
+# CloudNativePG's own validating webhook refuses. The probe reads three strings,
+# each recorded under `preflight.cnpg` in `chart/values.yaml`, in the same order
+# as the mariadb arms: unreachable first, the webhook's refusal second, the
+# operator's own validation text third.
+#
+# ONLY "REJECTED BY THE OPERATOR" IS HEALTHY. Each row below drives the RENDERED
+# `probe_cnpg` over the fake API with one answer to its one POST, and names the
+# exit and the `preflight:` line it must produce. The bodies are built the way the
+# API server builds them (`api_server_body`), so a needle carrying a `"` fails the
+# healthy row on its own: the escaping gate the mariadb section needed a separate
+# test for is a row here.
+#
+# THE MESSAGES ARE TRANSCRIPTIONS, NOT CAPTURES. The denial is read off
+# `internal/webhook/v1/cluster_webhook.go` at v1.30.2 (`validateStorageConfiguration
+# Size` under `apierrors.NewInvalid`) wrapped in the API server's `admission webhook
+# %q denied the request: %s`. The unreachable one is the API server's own wording;
+# `mcluster.cnpg.io` is the MUTATING webhook, which runs first, so on a cluster
+# with no operator it is the one whose failure reaches the probe. Neither was
+# captured off a live dry run.
+CNPG_DENIAL_MESSAGE = (
+    'admission webhook "vcluster.cnpg.io" denied the request: '
+    'Cluster.postgresql.cnpg.io "preflight-probe" is invalid: spec.storage.size: '
+    'Invalid value: "": Size not configured. Please add it, or a storage request '
+    "in the pvcTemplate."
+)
+CNPG_UNREACHABLE_MESSAGE = (
+    'Internal error occurred: failed calling webhook "mcluster.cnpg.io": '
+    "failed to call webhook: connect: connection refused"
+)
+# What CRD schema validation answers, which the API server does with no operator
+# running. A probe that took any refusal as healthy would pass on this.
+CNPG_SCHEMA_MESSAGE = (
+    'Cluster.postgresql.cnpg.io "preflight-probe" is invalid: spec.instances: '
+    "Invalid value: 0: spec.instances in body should be greater than or equal to 1"
+)
+# Another admission webhook's refusal: `denied the request`, and not the operator's text.
+CNPG_FOREIGN_DENIAL_MESSAGE = (
+    'admission webhook "validate.kyverno.svc-fail" denied the request: '
+    "resource Cluster/yadgar/preflight-probe was blocked"
+)
+
+CNPG_VALUES_KEYS = ("apiVersion", "operatorImage", "deniedBy", "validationMessage", "unreachableWebhook")
+
+# (row, status, curl exit, body or None, exit wanted, a line stderr must carry)
+CNPG_ROWS = (
+    ("rejected by the operator", "422", 0, api_server_body(CNPG_DENIAL_MESSAGE), 0, None),
+    (
+        "webhook unreachable",
+        "500",
+        0,
+        api_server_body(CNPG_UNREACHABLE_MESSAGE),
+        1,
+        "preflight: CloudNativePG configures a webhook on this kind, so its CONTROLLER is not running",
+    ),
+    (
+        "refused by CRD schema",
+        "422",
+        0,
+        api_server_body(CNPG_SCHEMA_MESSAGE),
+        1,
+        "preflight: the rejection did not come from CloudNativePG's admission webhook.",
+    ),
+    (
+        "refused by another webhook",
+        "400",
+        0,
+        api_server_body(CNPG_FOREIGN_DENIAL_MESSAGE),
+        1,
+        "preflight: the webhook answered, but not with CloudNativePG's own validation message.",
+    ),
+    (
+        "admitted",
+        "201",
+        0,
+        '{"kind":"Cluster"}',
+        1,
+        "preflight: CloudNativePG ADMITTED a Cluster with no storage.",
+    ),
+    (
+        "no answer",
+        "000",
+        28,
+        None,
+        1,
+        "preflight: CloudNativePG could not be probed",
+    ),
+)
+
+
+def cnpg_on_documents(tmp_path: Path, chart: Path = CHART) -> list[dict]:
+    values = overrides(tmp_path / "cnpg-on.yaml", "preflight:\n  probes:\n    cnpg: true\n")
+    return adopter_render(chart, "-f", str(values))
+
+
+def cnpg_probe_failures(script: str, scratch: Path) -> list[str]:
+    """Each CNPG_ROWS answer, driven through the rendered `probe_cnpg`. PURE but for `scratch`."""
+    failures = []
+    for row, status, code, body, wanted, line in CNPG_ROWS:
+        result, calls, _ = run_over_fake_api(
+            script,
+            "probe_cnpg",
+            [("POST", "*", status, code, body)],
+            scratch / row.replace(" ", "-"),
+            stale_body=api_server_body(CNPG_DENIAL_MESSAGE),
+        )
+        where = f"cnpg ({row}, status {status}, curl exit {code})"
+        if result.returncode != wanted:
+            failures.append(
+                f"{where}: exited {result.returncode}, wanted {wanted}: {result.stderr.strip()!r}"
+            )
+        if line is not None and line not in result.stderr:
+            failures.append(f"{where}: stderr does not carry {line!r}: {result.stderr.strip()!r}")
+        if [(method, path) for _, method, path in calls] != [
+            ("POST", f"/apis/postgresql.cnpg.io/v1/namespaces/{RELEASE_NAMESPACE}/clusters")
+        ]:
+            failures.append(f"{where}: the probe made {calls}; it is one dry-run POST and nothing else")
+    return failures
+
+
+def test_the_cnpg_probe_takes_only_the_operators_own_refusal_as_healthy(tmp_path):
+    """R3 with `probes.cnpg` true: six answers, one healthy."""
+    script = preflight_script(cnpg_on_documents(tmp_path))
+    failures = cnpg_probe_failures(script, tmp_path / "run")
+    assert failures == [], "\n".join(failures)
+
+
+def test_the_cnpg_probe_posts_a_dry_run(tmp_path):
+    """`dryRun=All`, so nothing is persisted and no instance pod is ever scheduled."""
+    script = preflight_script(cnpg_on_documents(tmp_path))
+    text = lifted_function(script, "probe_cnpg")
+    assert text is not None, "the rendered script defines no probe_cnpg"
+    assert f"/apis/postgresql.cnpg.io/v1/namespaces/$ns/clusters?dryRun=All" in text, text
+
+
+def test_swapping_the_cnpg_arms_reddens_the_cnpg_gate(tmp_path):
+    """The denial arm moved above the unreachable one: a dead operator would be misnamed."""
+    copy = tmp_path / "chart"
+    shutil.copytree(CHART, copy)
+    job = copy / "templates" / "preflight.yaml"
+    text = job.read_text()
+    unreachable = arm_block(text, "CNPG_UNREACHABLE")
+    denied = arm_block(text, "CNPG_DENIED_BY")
+    job.write_text(text.replace(unreachable, "\0").replace(denied, unreachable).replace("\0", denied))
+    script = preflight_script(cnpg_on_documents(tmp_path / "values", copy))
+    message = "\n".join(cnpg_probe_failures(script, tmp_path / "run"))
+    assert "webhook unreachable" in message, message
+
+
+def test_a_cnpg_validation_message_off_the_wire_reddens_the_cnpg_gate(tmp_path):
+    """A needle carrying a quote cannot match the JSON-escaped body: the healthy row goes red."""
+    copy = tmp_path / "chart"
+    shutil.copytree(CHART, copy)
+    values = copy / "values.yaml"
+    text = values.read_text()
+    shipped = "    validationMessage: Size not configured. Please add it, or a storage request in the pvcTemplate.\n"
+    assert shipped in text, "the shipped value moved; this red case is now testing nothing"
+    values.write_text(
+        text.replace(shipped, "    validationMessage: 'Invalid value: \"\": Size not configured'\n")
+    )
+    script = preflight_script(cnpg_on_documents(tmp_path / "values", copy))
+    message = "\n".join(cnpg_probe_failures(script, tmp_path / "run"))
+    assert "rejected by the operator" in message, message
+
+
+def test_the_cnpg_values_record_every_string_the_probe_reads():
+    recorded = yaml.safe_load((CHART / "values.yaml").read_text())["preflight"]["cnpg"]
+    assert sorted(recorded) == sorted(CNPG_VALUES_KEYS), recorded
+    assert recorded["apiVersion"] == "postgresql.cnpg.io/v1"
+    # The image `test_cloudnative_pg.py` pins the operator at; one version, two places.
+    from test_cloudnative_pg import OPERATOR_IMAGE
+
+    assert recorded["operatorImage"] == OPERATOR_IMAGE
+
+
+# ── WHO MAY REACH A CNPG INSTANCE POD (yaadgaar 1131) ────────────────────────
+#
+# THE OPERATOR DIALS EACH INSTANCE POD on two ports, read off the live pod spec of
+# `memory-db-pg-1` on kind-yadgar (2026-12-25, CloudNativePG 1.30.2): `status`
+# 8000, the instance manager's status endpoint, and `postgresql` 5432. Its
+# admission webhook is 9443 on the OPERATOR's pod in `cnpg-system`, which the API
+# server dials and no policy in the Cluster's namespace touches.
+#
+# THIS CHART RENDERS NO CLUSTER, BUT IT RENDERS NETWORKPOLICIES INTO THE NAMESPACE
+# THE CLUSTERS LAND IN. A policy here whose `podSelector` matched an instance pod
+# would make that pod default-deny for ingress, and the operator would lose it.
+# So every policy this chart can render either selects no instance pod, or admits
+# `cnpg-system` on both ports. The instance pod's labels are a LITERAL read off the
+# same live pod.
+CNPG_INSTANCE_LABELS = {
+    "app.kubernetes.io/managed-by": "cloudnative-pg",
+    "app.kubernetes.io/name": "postgresql",
+    "cnpg.io/cluster": "memory-db-pg",
+    "cnpg.io/instanceName": "memory-db-pg-1",
+    "cnpg.io/instanceRole": "primary",
+    "cnpg.io/podRole": "instance",
+    "role": "primary",
+}
+CNPG_OPERATOR_NAMESPACE = "cnpg-system"
+CNPG_OPERATOR_PORTS = {8000, 5432}
+
+
+def selects(selector: dict, labels: dict) -> bool:
+    """`matchLabels` and `matchExpressions` over one pod's labels. PURE."""
+    for key, value in (selector.get("matchLabels") or {}).items():
+        if labels.get(key) != value:
+            return False
+    for expression in selector.get("matchExpressions") or []:
+        key, operator, values = expression["key"], expression["operator"], expression.get("values") or []
+        if operator == "In" and labels.get(key) not in values:
+            return False
+        if operator == "NotIn" and labels.get(key) in values:
+            return False
+        if operator == "Exists" and key not in labels:
+            return False
+        if operator == "DoesNotExist" and key in labels:
+            return False
+    return True
+
+
+def admits_the_operator(policy: dict) -> set[int]:
+    """The ports this policy admits from `cnpg-system`. PURE."""
+    admitted: set[int] = set()
+    for rule in (policy.get("spec") or {}).get("ingress") or []:
+        sources = rule.get("from")
+        from_operator = not sources or any(
+            "namespaceSelector" in source
+            and "podSelector" not in source
+            and selects(source["namespaceSelector"], {"kubernetes.io/metadata.name": CNPG_OPERATOR_NAMESPACE})
+            for source in sources
+        )
+        if not from_operator:
+            continue
+        ports = rule.get("ports")
+        if not ports:
+            return set(CNPG_OPERATOR_PORTS)
+        admitted |= {port.get("port") for port in ports}
+    return admitted
+
+
+def cnpg_instance_policy_failures(documents: list[dict]) -> tuple[list[str], int]:
+    failures = []
+    policies = of_kind(documents, "NetworkPolicy")
+    for policy in policies:
+        spec = policy.get("spec") or {}
+        if "Ingress" not in (spec.get("policyTypes") or ["Ingress"]):
+            continue
+        if not selects(spec.get("podSelector") or {}, CNPG_INSTANCE_LABELS):
+            continue
+        missing = CNPG_OPERATOR_PORTS - admits_the_operator(policy)
+        if missing:
+            failures.append(
+                f"NetworkPolicy {name_of(policy)!r} selects a CloudNativePG instance pod and "
+                f"does not admit {CNPG_OPERATOR_NAMESPACE} on {sorted(missing)}; the operator "
+                f"dials 8000 (status) and 5432 (postgresql) on every instance"
+            )
+    return failures, len(policies)
+
+
+def test_no_policy_this_chart_renders_cuts_the_operator_off_an_instance_pod(tmp_path):
+    """The adopter render, with the cache and the broker on: every policy this chart has."""
+    failures, examined = cnpg_instance_policy_failures(adopter_render())
+    assert failures == [], "\n".join(failures)
+    # NOT A GATE OVER NOTHING: the adopter values render both shared policies.
+    assert examined == 2, f"examined {examined} NetworkPolicies, expected the cache's and the broker's"
+
+
+def test_an_empty_pod_selector_reddens_the_instance_policy_gate():
+    """A namespace-wide default deny is the case the gate exists for."""
+    policy = {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "default-deny"},
+        "spec": {"podSelector": {}, "policyTypes": ["Ingress"]},
+    }
+    failures, _ = cnpg_instance_policy_failures([policy])
+    assert failures and "[5432, 8000]" in failures[0], failures
+    policy["spec"]["ingress"] = [
+        {
+            "from": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "cnpg-system"}}}],
+            "ports": [{"protocol": "TCP", "port": 8000}, {"protocol": "TCP", "port": 5432}],
+        }
+    ]
+    assert cnpg_instance_policy_failures([policy])[0] == []

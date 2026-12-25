@@ -2027,6 +2027,8 @@ break. `scripts/tests/test_raw_prints.py` holds the templates to this list. */ -
       "preflight.certManager.apiVersion" "preflight.keda.apiVersion"
       "preflight.mariadb.apiVersion" "preflight.mariadb.deniedBy"
       "preflight.mariadb.validationMessage" "preflight.mariadb.unreachableWebhook"
+      "preflight.cnpg.apiVersion" "preflight.cnpg.deniedBy"
+      "preflight.cnpg.validationMessage" "preflight.cnpg.unreachableWebhook"
       "preflight.prometheus.address" "preflight.prometheus.readyMessage"
       "preflight.envoyGateway.apiVersion" "preflight.envoyGateway.programmedMessage"
       "preflight.envoyGateway.serviceAccountName" "preflight.envoyGateway.probeName"
@@ -2304,4 +2306,31 @@ refuse every offline render in the estate.
       "apiVersion" "gateway.envoyproxy.io/v1alpha1"
       "operator" "Envoy Gateway"
       "toggle" "gatewayListener.create") }}
+{{- end }}
+
+{{/*
+CLOUDNATIVEPG, AND THE TOGGLE IS THE PROBE'S (yaadgaar 1131).
+
+THIS CHART RENDERS NO `Cluster`. The `-db` charts do, and each carries its own
+check on `postgresql.cnpg.io/v1` behind the toggle that renders it. What THIS
+chart sends to that group is the preflight's dry-run `Cluster`, so the check
+follows the resolved probe set: `preflight.probes.cnpg` true and the preflight
+enabled. Without the group, the dry run would answer 404 inside a pre-install
+hook, half-way through an install; this refusal names the operator first.
+
+NEVER `operators.cloudnativePg.create`. That release INSTALLS the operator and
+REGISTERS this group, so on a fresh cluster `Has` is false at its own render and
+a check behind it would refuse the very release that fixes the absence.
+`test_installing_the_operator_is_never_refused_by_the_cnpg_check` holds that.
+
+THE TOGGLE DEFAULTS FALSE (`preflight.probes` ships `{}`, and an unset `cnpg`
+resolves false), which is what makes this check legal at all.
+*/}}
+{{- $preflightProbes := without (splitList " " (include "platform.preflight.probes" (dict "context" $))) "" }}
+{{- if and .Values.preflight.enabled (has "cloudnative-pg" $preflightProbes) }}
+{{- include "platform.require-api" (dict
+      "context" $
+      "apiVersion" "postgresql.cnpg.io/v1"
+      "operator" "CloudNativePG"
+      "toggle" "preflight.probes.cnpg") }}
 {{- end }}
