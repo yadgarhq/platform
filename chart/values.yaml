@@ -1469,10 +1469,14 @@ preflight:
   # the OPERATOR's refusal. The three message strings play the roles the mariadb
   # block above describes, and are read in the same order.
   #
-  # READ OFF THE SOURCE, NOT MEASURED, and stated as such: no dry run was sent to
-  # kind-yadgar to capture a body. The operator is
-  # ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2 (chart 0.29.2), and each string
-  # below names the file it was read from at tag v1.30.2.
+  # `deniedBy` AND `validationMessage` ARE MEASURED on kind-yadgar, 2026-12-26.
+  # A dry-run POST to `.../namespaces/yadgar/clusters?dryRun=All` answered 422
+  # with this `message` (read from the wire with `kubectl -v=9`; kubectl's own
+  # "is invalid" text hides the prefix):
+  #   admission webhook "vcluster.cnpg.io" denied the request: Cluster.postgresql.cnpg.io "preflight-probe" is invalid: spec.storage.size: Invalid value: "": Size not configured. Please add it, or a storage request in the pvcTemplate.
+  # `unreachableWebhook` is STILL READ OFF THE SOURCE and the API server's
+  # wording: measuring it needs a broken webhook. The operator is
+  # ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2 (chart 0.29.2).
   cnpg:
     # Served by `clusters.postgresql.cnpg.io` on kind-yadgar (2026-12-25).
     apiVersion: postgresql.cnpg.io/v1
