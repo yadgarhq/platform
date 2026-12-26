@@ -10,7 +10,10 @@ alone. One triple for both would be the UNION of the two, held by both Jobs — 
 bootstrap Jobs gaining `delete` on cert-manager objects, and this Job gaining the
 ability to create Secrets it has no use for.
 
-`create`, `get`, `delete`, AND NEVER `list`. The probe creates ONE object under a
+`create`, `get`, `delete`, AND NEVER `list`, ON THE KINDS THE PROBE CREATES. The two
+dry-run kinds (MariaDB and the CloudNativePG Cluster) carry `create` ALONE: their
+probe sends one `?dryRun=All` POST, persists nothing, and has nothing to read back
+or delete (yaadgaar 1179). The probe creates ONE object under a
 name it already knows, reads THAT object back, and deletes it. `list` would let it
 enumerate every object of that kind in the namespace and it needs none of them —
 the smallest permission that can do the job, exactly as ADR-0753 reasoned for the
@@ -101,20 +104,19 @@ rules:
     verbs: ["create", "get", "delete"]
 {{- end }}
 {{- if has "mariadb-operator" $probes }}
-  # A SERVER-SIDE DRY RUN ONLY — nothing is persisted, and `get` and `delete` are
-  # never exercised on this kind. They are granted anyway because the cleanup path
-  # is written once for every probe: a dry run that the API server somehow admits
-  # must still be removable, and a rule that differed from its siblings here would
-  # be a special case nobody maintains.
+  # A SERVER-SIDE DRY RUN ONLY (`?dryRun=All`). Nothing is persisted, so the probe
+  # never reads this kind back and never deletes it, and `create` is the only verb
+  # it uses. The probe records no path for the cleanup trap on this kind.
   - apiGroups: ["k8s.mariadb.com"]
     resources: ["mariadbs"]
-    verbs: ["create", "get", "delete"]
+    verbs: ["create"]
 {{- end }}
 {{- if has "cloudnative-pg" $probes }}
-  # The CloudNativePG dry run, on the same terms as the mariadb rule above.
+  # The CloudNativePG dry run, on the same terms as the mariadb rule above:
+  # `create` only.
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["clusters"]
-    verbs: ["create", "get", "delete"]
+    verbs: ["create"]
 {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
