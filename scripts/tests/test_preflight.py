@@ -5770,13 +5770,12 @@ def test_the_executed_await_gate_refuses_every_recorded_mutation(tmp_path, capsy
 # healthy row on its own: the escaping gate the mariadb section needed a separate
 # test for is a row here.
 #
-# THE MESSAGES ARE TRANSCRIPTIONS, NOT CAPTURES. The denial is read off
-# `internal/webhook/v1/cluster_webhook.go` at v1.30.2 (`validateStorageConfiguration
-# Size` under `apierrors.NewInvalid`) wrapped in the API server's `admission webhook
-# %q denied the request: %s`. The unreachable one is the API server's own wording;
-# `mcluster.cnpg.io` is the MUTATING webhook, which runs first, so on a cluster
-# with no operator it is the one whose failure reaches the probe. Neither was
-# captured off a live dry run.
+# THE DENIAL IS A CAPTURE; THE UNREACHABLE MESSAGE IS NOT. `CNPG_DENIAL_MESSAGE` is
+# the `message` field of the 422 body a dry-run POST to kind-yadgar returned on
+# 2026-12-26 (`kubectl -v=9`), byte for byte. The unreachable one is the API
+# server's own wording, read off the source: `mcluster.cnpg.io` is the MUTATING
+# webhook, which runs first, so on a cluster with no operator it is the one whose
+# failure reaches the probe. Measuring it needs a broken webhook.
 CNPG_DENIAL_MESSAGE = (
     'admission webhook "vcluster.cnpg.io" denied the request: '
     'Cluster.postgresql.cnpg.io "preflight-probe" is invalid: spec.storage.size: '
