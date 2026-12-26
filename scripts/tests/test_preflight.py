@@ -201,6 +201,12 @@ THE_PROBE_VERBS = ["create", "delete", "get"]
 # with `resourceNames`, which `get` and `delete` honour, and carries two verbs
 # rather than the three above.
 THE_NAMED_PROBE_VERBS = ["delete", "get"]
+
+# THE KINDS A PROBE ONLY DRY-RUNS (`?dryRun=All`): nothing is persisted, so nothing
+# is read back or deleted, and the one verb they need is `create` (yaadgaar 1179).
+THE_DRY_RUN_VERBS = ["create"]
+DRY_RUN_KINDS = [("k8s.mariadb.com", "mariadbs"), ("postgresql.cnpg.io", "clusters")]
+DRY_RUN_GROUPS = {"k8s.mariadb.com", "postgresql.cnpg.io"}
 NAMED_PROBE_RULES = {"cert-manager": {"": ["secrets"]}}
 # `preflight.probeName` at the chart's own values: the name the probe gives every
 # object it makes, and the one name the Secret rule above may carry.
@@ -1495,7 +1501,14 @@ def rbac_failures(
             for group in rule.get("apiGroups") or []:
                 found_named.setdefault(group, set()).update(rule.get("resources") or [])
             continue
-        if verbs != unnamed_verbs:
+        dry_run_rule = bool(rule.get("apiGroups")) and set(rule["apiGroups"]) <= DRY_RUN_GROUPS
+        if dry_run_rule and verbs != THE_DRY_RUN_VERBS:
+            failures.append(
+                f"expected exactly {THE_DRY_RUN_VERBS} on the {job_name} rule for "
+                f"{rule.get('resources')}, found {verbs}. The probe only dry-runs "
+                f"this kind, so it needs `create` and nothing else"
+            )
+        elif not dry_run_rule and verbs != unnamed_verbs:
             failures.append(
                 f"expected {len(unnamed_verbs)} verbs on every unnamed {job_name} rule, "
                 f"exactly {unnamed_verbs}, found {len(verbs)}: {verbs}. The probe "
@@ -1543,15 +1556,50 @@ def test_the_preflight_role_follows_the_probes_the_render_enables(tmp_path):
 def test_the_preflight_role_carries_the_cnpg_rule_only_where_its_probe_is_on(tmp_path):
     """R3 with `probes.cnpg` true: cert-manager and CloudNativePG, and nothing else.
 
-    `create` on `clusters.postgresql.cnpg.io` is the one verb the dry run exercises;
-    `get` and `delete` are the sibling rules' shape, for the reason the mariadb rule
-    records beside itself in `preflight-rbac.yaml`.
+    `create` on `clusters.postgresql.cnpg.io` is the one verb the dry run exercises
+    and the only one the Role grants (yaadgaar 1179).
     """
     values = overrides(tmp_path / "cnpg-on.yaml", "preflight:\n  probes:\n    cnpg: true\n")
     failures = rbac_failures(
         adopter_render(CHART, "-f", str(values)), ["cert-manager", "cloudnative-pg"]
     )
     assert failures == [], "\n".join(failures)
+
+
+def test_the_dry_run_kinds_carry_create_and_nothing_else(tmp_path):
+    """R3 with `probes.mariadb` and `probes.cnpg` true (yaadgaar 1179).
+
+    The mariadb and CloudNativePG probes send ONE server-side dry-run POST
+    (`?dryRun=All`) and persist nothing. `create` is the only verb they use, so the
+    Role grants `create` on those two kinds and no `get` and no `delete`.
+    """
+    values = overrides(
+        tmp_path / "dry-run-on.yaml",
+        "preflight:\n  probes:\n    mariadb: true\n    cnpg: true\n",
+    )
+    documents = adopter_render(CHART, "-f", str(values))
+    roles = of_kind(preflight_objects(documents), "Role")
+    assert len(roles) == 1, roles
+    granted = {}
+    for rule in roles[0].get("rules") or []:
+        for group in rule.get("apiGroups") or []:
+            for resource in rule.get("resources") or []:
+                granted.setdefault((group, resource), []).extend(rule.get("verbs") or [])
+    for kind in DRY_RUN_KINDS:
+        assert sorted(granted.get(kind, [])) == ["create"], (kind, granted.get(kind))
+    failures = rbac_failures(documents, ["cert-manager", "mariadb-operator", "cloudnative-pg"])
+    assert failures == [], "\n".join(failures)
+
+
+def test_the_dry_run_probes_never_read_or_delete_what_they_post():
+    """The probe script sends no GET or DELETE on the dry-run kinds."""
+    script = preflight_script(adopter_render(CHART, "--set", "preflight.probes.mariadb=true", "--set", "preflight.probes.cnpg=true"))
+    for kind in ("mariadbs", "clusters"):
+        assert f"{kind}?dryRun=All" in script
+    assert 'request DELETE "$mariadbs' not in script
+    assert 'request DELETE "$clusters' not in script
+    assert 'request GET "$mariadbs' not in script
+    assert 'request GET "$clusters' not in script
 
 
 def chart_with_list_on_the_preflight_role(destination: Path) -> Path:
