@@ -63,7 +63,7 @@ Set `bootstrap.iamKeys.create: true` and the Job mints `iam-keys` as a fourth `c
 
 Expect a short full broker outage per rotation, for every account. The broker runs one replica, a temporary D55 deviation until clustering ships (ledger 1519). The bound is kubelet's Secret-volume refresh, plus up to 90 seconds of liveness checks, plus the lame-duck drain inside the 60-second termination grace, plus up to 60 seconds of client redial: a client that restarted onto the new password before the broker did is refused, and redials every 60 seconds (ADR-0893). This bound is derived from Kubernetes' and NATS' documented behaviour, not measured on this chart. The broker image must carry a shell, so the chart refuses a non-alpine broker image at render time.
 
-**Upgrading to the release that adds `nats-auth-audit` (audit AU3, ADR-1697) rolls the broker once.** The `nats-config` ConfigMap gains the `audit` account and iam's new grants, and `nats.podTemplate.configChecksumAnnotation` is `true`, so the one broker replica restarts on the sync: a short full broker outage (ADR-0924). With `bootstrap.create` true, the `pre-upgrade` Job (Argo's `PreSync`) mints `nats-auth-audit` before the StatefulSet changes, and leaves the three existing Secrets untouched. **With `bootstrap.create` false, create `nats-auth-audit` (key `password`) yourself BEFORE you upgrade.** The broker mounts it as a required volume, so without it the pod never starts, and `iam` and `gateway` lose the broker with it.
+**Upgrading to the release that adds `nats-auth-audit` (audit AU3, ADR-1697) rolls the broker once.** The `nats-config` ConfigMap gains the `audit` account and iam's new grants, and `nats.podTemplate.configChecksumAnnotation` is `true`, so the one broker replica restarts on the sync: a short full broker outage (ADR-0924). With `bootstrap.create` true, the `pre-upgrade` Job (Argo's `PreSync`) mints `nats-auth-audit` before the StatefulSet changes, and leaves the existing Secrets untouched. It mints it only while `nats.create` is on. **With `bootstrap.create` false, create `nats-auth-audit` (key `password`) yourself BEFORE you upgrade.** The broker mounts it as a required volume, so without it the pod never starts, and `iam` and `gateway` lose the broker with it. `MIGRATION_NOTES.md` has the command.
 
 **The fallback.** If `nats-0` has not restarted a few minutes after the new Secret exists (`kubectl -n yadgar get pod nats-0` shows no new restart), restart it yourself:
 
@@ -108,7 +108,7 @@ chart/templates/internal-ca.yaml           the self-signed Issuer, the CA Certif
 chart/templates/certificates.yaml          the nineteen internal leaves, from the map in values.yaml
 chart/templates/edge-certificate.yaml      the edge leaf; issuerRef falls back to the internal CA if left empty, else required
 chart/templates/bootstrap-rbac.yaml        the one identity both Jobs run as — `create` on secrets, nothing else
-chart/templates/bootstrap-secrets.yaml     the three machine-only credentials, minted by a pre-install hook
+chart/templates/bootstrap-secrets.yaml     the machine-only credentials, minted by a pre-install hook
 chart/templates/admin-bootstrap-token.yaml the one credential an operator reads out, in its own file
 chart/templates/gateway-listener.yaml       the GatewayClass, the Gateway, the EnvoyProxy that places its data plane, the BackendTrafficPolicy that sets Envoy's upstream idle timeout, and the ClientTrafficPolicy that bounds the edge's request-headers wait and its client idle time
 chart/templates/valkey.yaml                 the one shared cache — a Deployment and a Service, no persistence
@@ -119,6 +119,7 @@ chart/templates/preflight-rbac.yaml         the preflight's own identity, separa
 chart/templates/envoy-gateway-probe.yaml    the post-install Job that proves Envoy Gateway programs a Gateway
 chart/templates/envoy-gateway-probe-rbac.yaml  that Job's own identity — `create` on Gateways and EnvoyProxies, `get`/`delete` on its own by name
 example/values.yaml                        what an adopter commits in their own repository
+MIGRATION_NOTES.md                         the steps an operator runs by hand for a release that needs them
 scripts/tests/                             the ladder gate, the render-check harness, the bootstrap, preflight and shared-infrastructure gates
 ```
 

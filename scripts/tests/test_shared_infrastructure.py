@@ -2065,9 +2065,8 @@ def test_the_other_three_edge_objects_are_field_equal_to_deploys_copies(tmp_path
 # ── AUDIT AU3: WITH THE BROKER OFF, THE AUDIT ACCOUNT RENDERS NOWHERE ─────────
 # `plans/the-audit-module.md` § AU3: "Given the render with `nats.create: false`,
 # then nothing changes from the base." The broker, its ConfigMap and
-# `nats-ingress` leave the render, so the only object left that names `audit`
-# is the bootstrap Job, which mints `nats-auth-audit` beside `nats-auth` and
-# `nats-auth-gateway`, as it always minted those two whatever `nats.create` says.
+# `nats-ingress` leave the render, and the bootstrap Job mints `nats-auth-audit`
+# only while the broker is on, so no object names `audit` at all.
 def audit_mentions(rendered: list[dict]) -> list[str]:
     """`kind/name` of every rendered object whose text names `audit`. PURE."""
     return sorted(
@@ -2077,9 +2076,9 @@ def audit_mentions(rendered: list[dict]) -> list[str]:
     )
 
 
-def test_with_the_broker_off_only_the_bootstrap_job_names_the_audit_account(tmp_path):
+def test_with_the_broker_off_no_object_names_the_audit_account(tmp_path):
     values = overrides(tmp_path / "nats-off.yaml", "nats:\n  create: false\n")
-    assert audit_mentions(adopter_render(CHART, "-f", str(values))) == ["Job/bootstrap-secrets"]
+    assert audit_mentions(adopter_render(CHART, "-f", str(values))) == []
 
 
 def test_with_the_broker_on_the_audit_account_reaches_the_broker_objects():

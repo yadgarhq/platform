@@ -535,8 +535,8 @@ def test_a_bootstrap_request_left_uncounted_reddens_the_deadline_arithmetic(tmp_
     copy = chart_copy(tmp_path)
     replace_once(
         copy / "templates" / "bootstrap-secrets.yaml",
-        "{{- $requests := 4 }}",
         "{{- $requests := 3 }}",
+        "{{- $requests := 2 }}",
     )
     documents = render(copy, RELEASE_NAMESPACE, *API_VERSIONS, "-f", str(ADOPTER_VALUES), *EVERY_VARIANT_ON)
     message = "\n".join(bootstrap_job_failures(job_named(documents, "bootstrap-secrets"), 5))
