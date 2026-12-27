@@ -838,10 +838,10 @@ reaches an `include`. The upstream regex `"<<\s+(.*?)\s+>>"` also matches ACROSS
 a key and its value on one pretty-JSON line, so a key holding `<<` and a value
 holding `>>` is the same hole split in two (measured). So every string under
 `nats.config`, at any depth, key or value, that holds `<<` OR `>>` refuses
-unless it is exactly one of the chart's own raw strings (`$natsRawStrings`, the two password references
+unless it is exactly one of the chart's own raw strings (`$natsRawStrings`, the three password references
 `values.yaml` writes; `test_the_raw_string_allowlist_matches_values_yaml` pins the
 list). The strings are read off `toRawJson`, which does not escape `<` and `>`. */ -}}
-{{- $natsRawStrings := list "\"<< $NATS_PASSWORD >>\"" "\"<< $NATS_PASSWORD_GATEWAY >>\"" }}
+{{- $natsRawStrings := list "\"<< $NATS_PASSWORD >>\"" "\"<< $NATS_PASSWORD_GATEWAY >>\"" "\"<< $NATS_PASSWORD_AUDIT >>\"" }}
 {{- range $found := regexFindAll `"(?:[^"\\]|\\.)*"` (toRawJson (dig "config" dict .Values.nats)) -1 }}
 {{- if and (or (contains "<<" $found) (contains ">>" $found)) (not (has $found $natsRawStrings)) }}
 {{- $natsDisagree = append $natsDisagree (printf "`nats.config` holds the string %s: the upstream chart copies a `<< >>` string into nats.conf as raw text, where `;` starts another directive that can re-set `allow_non_tls`, `tls`, the monitor or an `include` after this check read them. Only the chart's own password references may use it" $found) }}
@@ -936,16 +936,16 @@ available and required, `merge: null` and `users: []` left a broker with
 `auth_required:false` that accepted `CONNECT {}`, `users: [{user: anon}]`
 accepted an empty password, and `token`, `user`/`password`, `nkey`,
 `default_permissions` and `auth_callout` all rendered (measured on 624f4a8).
-The bootstrap Job mints both passwords, so a values writer never holds password
+The bootstrap Job mints all three passwords, so a values writer never holds password
 power, and rewriting the accounts would be a new one. So the block must be
 present and its `toRawJson` must equal `$natsAuthorization`, a literal copy of
-`values.yaml`'s (the two accounts, their `<< $NATS_PASSWORD* >>` references and
+`values.yaml`'s (the three accounts, their `<< $NATS_PASSWORD* >>` references and
 their permissions). `toRawJson` sorts map keys and does not escape `<` or `>`;
 `test_the_authorization_literal_matches_values_yaml` pins the literal to
 `values.yaml`, so the two cannot drift. */ -}}
-{{- $natsAuthorization := `{"users":[{"password":"<< $NATS_PASSWORD >>","permissions":{"publish":{"allow":["yadgar.iam.credential.revoked","yadgar.iam.user.teams-changed"]},"subscribe":{"deny":">"}},"user":"iam"},{"password":"<< $NATS_PASSWORD_GATEWAY >>","permissions":{"publish":{"allow":["yadgar.project.registry.changed"]},"subscribe":{"allow":["yadgar.iam.credential.revoked","yadgar.iam.user.teams-changed","yadgar.project.registry.changed"]}},"user":"gateway"}]}` }}
+{{- $natsAuthorization := `{"users":[{"password":"<< $NATS_PASSWORD >>","permissions":{"publish":{"allow":["yadgar.iam.credential.revoked","yadgar.iam.user.teams-changed","yadgar.audit.auth.record"]},"subscribe":{"allow":["_INBOX_iam.>"]}},"user":"iam"},{"password":"<< $NATS_PASSWORD_GATEWAY >>","permissions":{"publish":{"allow":["yadgar.project.registry.changed"]},"subscribe":{"allow":["yadgar.iam.credential.revoked","yadgar.iam.user.teams-changed","yadgar.project.registry.changed"]}},"user":"gateway"},{"password":"<< $NATS_PASSWORD_AUDIT >>","permissions":{"allow_responses":true,"publish":{"deny":[">"]},"subscribe":{"allow":["yadgar.audit.auth.record"]}},"user":"audit"}]}` }}
 {{- if ne (toRawJson (index $natsMerge "authorization")) $natsAuthorization }}
-{{- $natsDisagree = append $natsDisagree "`nats.config.merge.authorization` is not the chart's own block: the broker's two accounts, their password references and their permissions come from `values.yaml` and the bootstrap Job, and an absent, emptied or changed block leaves a broker a client can join with no password or with rights it was never given. Leave `authorization` unset" }}
+{{- $natsDisagree = append $natsDisagree "`nats.config.merge.authorization` is not the chart's own block: the broker's three accounts, their password references and their permissions come from `values.yaml` and the bootstrap Job, and an absent, emptied or changed block leaves a broker a client can join with no password or with rights it was never given. Leave `authorization` unset" }}
 {{- end }}
 {{- $natsConfigMergeKeys := list "authorization" "allow_non_tls" }}
 {{- $natsTlsMergeKeys := list "verify" "ca_file" }}
@@ -1051,7 +1051,7 @@ main 1cca4ee, at the root and under a bare parent with `create: 0`). */ -}}
 
 {{/*
 THE BROKER'S CREDENTIAL ROTATION (ADR-0924, ledger 1440): REFUSE WHAT WOULD
-SILENTLY BREAK IT. `values.yaml` mounts both passwords as directories, runs a
+SILENTLY BREAK IT. `values.yaml` mounts all three passwords as directories, runs a
 shell wrapper that hashes them, and swaps the liveness probe for one that
 re-checks that hash beside `/healthz`. Three adopter moves break that at run
 time, two of them silently, so each refuses here instead. All three run only
@@ -1129,7 +1129,7 @@ it must END in `alpine`, bare or after a `-`, optionally with an alpine version.
 {{- $lost := list }}
 {{- $containerPatch := dig "container" "patch" list .Values.nats }}
 {{- $podPatch := dig "podTemplate" "patch" list .Values.nats }}
-{{- range $volume := (list "nats-auth-iam" "nats-auth-gateway") }}
+{{- range $volume := (list "nats-auth-iam" "nats-auth-gateway" "nats-auth-audit") }}
 {{- $mounted := false }}
 {{- range $op := $containerPatch }}
 {{- if and (kindIs "map" $op) (eq (toString $op.op) "add") (eq (toString $op.path) "/volumeMounts/-") (eq (toString (dig "name" "" ($op.value | default dict))) $volume) }}
@@ -1223,7 +1223,7 @@ chart writes.
 */}}
 {{- if $natsCreate }}
 {{- $natsWrapper := `set -eu
-sha256sum /var/run/secrets/nats-auth/iam/password /var/run/secrets/nats-auth/gateway/password > /var/run/nats/auth.sha256
+sha256sum /var/run/secrets/nats-auth/iam/password /var/run/secrets/nats-auth/gateway/password /var/run/secrets/nats-auth/audit/password > /var/run/nats/auth.sha256
 cr="$(printf '\r')"
 nl="$(printf '\nx')"
 nl="${nl%x}"
@@ -1239,9 +1239,11 @@ trimmed() {
 }
 NATS_PASSWORD="$(trimmed "/var/run/secrets/nats-auth/iam/password")"
 NATS_PASSWORD_GATEWAY="$(trimmed "/var/run/secrets/nats-auth/gateway/password")"
+NATS_PASSWORD_AUDIT="$(trimmed "/var/run/secrets/nats-auth/audit/password")"
 [ -n "$NATS_PASSWORD" ] || { echo "nats: /var/run/secrets/nats-auth/iam/password is empty; refusing to start" >&2; exit 1; }
 [ -n "$NATS_PASSWORD_GATEWAY" ] || { echo "nats: /var/run/secrets/nats-auth/gateway/password is empty; refusing to start" >&2; exit 1; }
-export NATS_PASSWORD NATS_PASSWORD_GATEWAY
+[ -n "$NATS_PASSWORD_AUDIT" ] || { echo "nats: /var/run/secrets/nats-auth/audit/password is empty; refusing to start" >&2; exit 1; }
+export NATS_PASSWORD NATS_PASSWORD_GATEWAY NATS_PASSWORD_AUDIT
 exec nats-server --config /etc/nats-config/nats.conf
 ` }}
 {{- $mergeRefused := list }}
@@ -1678,11 +1680,13 @@ loss, a merge key or an unquoted value names itself first.
 {{- $ownContainerPatch := list
       (dict "op" "add" "path" "/volumeMounts/-" "value" (dict "name" "nats-auth-iam" "mountPath" "/var/run/secrets/nats-auth/iam" "readOnly" true))
       (dict "op" "add" "path" "/volumeMounts/-" "value" (dict "name" "nats-auth-gateway" "mountPath" "/var/run/secrets/nats-auth/gateway" "readOnly" true))
+      (dict "op" "add" "path" "/volumeMounts/-" "value" (dict "name" "nats-auth-audit" "mountPath" "/var/run/secrets/nats-auth/audit" "readOnly" true))
       (dict "op" "remove" "path" "/livenessProbe/httpGet")
       $ownLiveness $ownStartup $ownReadiness }}
 {{- $ownPodPatch := list
       (dict "op" "add" "path" "/spec/volumes/-" "value" (dict "name" "nats-auth-iam" "secret" (dict "secretName" "nats-auth" "items" (list (dict "key" "password" "path" "password")))))
       (dict "op" "add" "path" "/spec/volumes/-" "value" (dict "name" "nats-auth-gateway" "secret" (dict "secretName" "nats-auth-gateway" "items" (list (dict "key" "password" "path" "password")))))
+      (dict "op" "add" "path" "/spec/volumes/-" "value" (dict "name" "nats-auth-audit" "secret" (dict "secretName" "nats-auth-audit" "items" (list (dict "key" "password" "path" "password")))))
       $ownHostAliases }}
 {{- $patchRefused := list }}
 {{- range $rule := list

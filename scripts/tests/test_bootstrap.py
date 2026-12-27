@@ -163,11 +163,11 @@ RELEASE_NAMESPACE = "yadgar"
 
 # ── THE EXPECTED NUMBERS, AND THEY ARE LITERALS ──────────────────────────────
 
-# The three machine-only credentials the Job mints at EVERY render, named rather
+# The four machine-only credentials the Job mints at EVERY render, named rather
 # than counted, because a count alone would not notice one name being swapped for
 # another. `iam-keys` is NOT among them: it is minted only when
 # `bootstrap.iamKeys.create` is on, and that toggle defaults FALSE.
-MACHINE_ONLY_SECRETS = {"valkey-password", "nats-auth", "nats-auth-gateway"}
+MACHINE_ONLY_SECRETS = {"valkey-password", "nats-auth", "nats-auth-gateway", "nats-auth-audit"}
 
 # The human-facing one (ADR-0517's third category), minted by its own Job so that
 # its retrieval contract reads on its own rather than folded into the other Job's
@@ -1195,7 +1195,7 @@ def test_dropping_an_export_command_reddens_the_runbook_gate():
     failures = export_command_failures(without)
     message = "\n".join(failures)
     assert failures, "an export command was dropped from the runbook and the gate passed"
-    assert "expected 4 export commands beside the install command, found 3" in message, message
+    assert "expected 5 export commands beside the install command, found 4" in message, message
     assert ADMIN_TOKEN_SECRET in message, message
 
 
@@ -1586,8 +1586,8 @@ def test_minting_the_data_bearing_key_unguarded_reddens_the_minted_set(tmp_path)
     )
     message = "\n".join(failures)
     assert failures, "a fourth Secret was minted at the default render and the gate passed"
-    assert "expected bootstrap-secrets to mint 3 Secrets" in message, message
-    assert "found 4" in message, message
+    assert "expected bootstrap-secrets to mint 4 Secrets" in message, message
+    assert "found 5" in message, message
     assert THE_DATA_BEARING_KEY in message, message
 
 
@@ -1655,8 +1655,8 @@ def test_a_duplicate_body_name_reddens_the_minted_set(tmp_path):
         f"the census reported the duplicate name once, so it is counting NAMES "
         f"rather than BODIES and a set would read the same: {message}"
     )
-    assert "expected bootstrap-secrets to mint 3 Secrets" in message, message
-    assert "found 4" in message, message
+    assert "expected bootstrap-secrets to mint 4 Secrets" in message, message
+    assert "found 5" in message, message
 
 
 def data_bearing_key_failures(rendered: str) -> list[str]:

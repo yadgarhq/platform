@@ -97,8 +97,10 @@ spec:
       app.kubernetes.io/name: nats
   policyTypes: [Ingress]
   ingress:
-    # THE CLIENT PORT. The whole point of the file. Two consumers today: `iam`
-    # publishes the cache-invalidation events and `gateway` subscribes to them.
+    # THE CLIENT PORT. The whole point of the file. Three consumers today: `iam`
+    # publishes the cache-invalidation events and `gateway` subscribes to them;
+    # `iam` sends each authentication event to `audit` as a request and `audit`
+    # answers it (audit AU3, ADR-1697). Each has its own broker account.
     - from:
         - podSelector:
             matchLabels:
@@ -106,6 +108,9 @@ spec:
         - podSelector:
             matchLabels:
               app: gateway
+        - podSelector:
+            matchLabels:
+              app: audit
       ports:
         - protocol: TCP
           port: 4222

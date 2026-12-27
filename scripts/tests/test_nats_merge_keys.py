@@ -199,3 +199,41 @@ def test_a_merge_the_chart_allows_renders(tmp_path, posture, case):
     result = render(tmp_path, posture, body)
     assert result.returncode == 0, result.stderr
     assert marker in result.stdout, f"{marker!r} did not reach the rendered objects"
+
+
+# ── AUDIT AU3: THE WRAPPER READS THREE PASSWORDS, AND THE OLD ONE IS REFUSED ─
+# `plans/the-audit-module.md` § AU3. The wrapper hashes and reads the `audit`
+# account's password beside iam's and the gateway's. An adopter who pins the
+# two-password wrapper of an earlier release in `container.merge.args` would
+# start a broker whose `$NATS_PASSWORD_AUDIT` is unset, so that wrapper is
+# refused like any other.
+AUDIT_FILE = "/var/run/secrets/nats-auth/audit/password"
+
+
+def test_the_wrapper_literal_hashes_and_reads_the_audit_password():
+    literal = wrapper_literal()
+    (hash_line,) = [line for line in literal.splitlines() if line.startswith("sha256sum ")]
+    assert hash_line.split()[1:-2] == [
+        "/var/run/secrets/nats-auth/iam/password",
+        "/var/run/secrets/nats-auth/gateway/password",
+        AUDIT_FILE,
+    ], hash_line
+    assert f'NATS_PASSWORD_AUDIT="$(trimmed "{AUDIT_FILE}")"' in literal.splitlines(), literal
+    assert "export NATS_PASSWORD NATS_PASSWORD_GATEWAY NATS_PASSWORD_AUDIT" in literal.splitlines(), literal
+
+
+def two_password_wrapper() -> str:
+    """The wrapper with every audit line taken out: the shape before AU3."""
+    text = wrapper_literal().replace(f" {AUDIT_FILE}", "").replace(" NATS_PASSWORD_AUDIT", "")
+    lines = [line for line in text.splitlines(keepends=True) if "audit" not in line.lower()]
+    assert len(lines) == len(text.splitlines()) - 2, "expected the audit read and its empty check only"
+    return "".join(lines)
+
+
+@POSTURES
+def test_a_merge_that_pins_the_two_password_wrapper_is_refused(tmp_path, posture):
+    body = yaml.safe_dump({"nats": {"container": {"merge": {"args": [two_password_wrapper()]}}}})
+    result = render(tmp_path, posture, body)
+    assert result.returncode != 0, "a broker render with the two-password wrapper passed"
+    assert REFUSAL in result.stderr, result.stderr
+    assert "`nats.container.merge.args`" in result.stderr, result.stderr

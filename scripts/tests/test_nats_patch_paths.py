@@ -410,3 +410,35 @@ def test_the_test_lists_cover_every_upstream_patch():
     named |= {f"{p}.patch" for p in OBJECT_PATCHES}
     named |= {"config.patch", "config.nats.tls.patch", "configMap.patch", "container.patch", "podTemplate.patch", "natsBox.contexts.default.patch"}
     assert upstream_patch_paths() == named
+
+
+# ── AUDIT AU3: A PATCH LIST THAT LOSES THE AUDIT PASSWORD VOLUME ─────────────
+# `plans/the-audit-module.md` § AU3. The broker reads `nats-auth-audit` as a
+# mounted directory (ADR-0924). An adopter who copies an older `values.yaml`
+# into `container.patch` or `podTemplate.patch` drops that entry, because helm
+# replaces a list whole, and the broker would start with `$NATS_PASSWORD_AUDIT`
+# unset. The render check refuses it and names the volume.
+ROTATION_REFUSAL = "platform: the broker's credential-rotation wiring is incomplete"
+
+
+def without_audit_volume(key: str) -> str:
+    entries = chart_nats()[key]["patch"]
+    kept = [entry for entry in entries if (entry.get("value") or {}).get("name") != "nats-auth-audit"]
+    assert len(kept) == len(entries) - 1, f"expected one nats-auth-audit entry in nats.{key}.patch"
+    return yaml.safe_dump({"nats": {key: {"patch": kept}}})
+
+
+@POSTURES
+@pytest.mark.parametrize(
+    ("key", "named"),
+    [
+        ("container", "`nats.container.patch` does not mount nats-auth-audit"),
+        ("podTemplate", "`nats.podTemplate.patch` does not declare the volume nats-auth-audit"),
+    ],
+    ids=["mount", "volume"],
+)
+def test_a_patch_list_without_the_audit_volume_is_refused_naming_it(tmp_path, posture, key, named):
+    result = render(tmp_path, posture, without_audit_volume(key))
+    assert result.returncode != 0, "a broker render without the audit password volume passed"
+    assert ROTATION_REFUSAL in result.stderr, result.stderr
+    assert named in result.stderr, result.stderr

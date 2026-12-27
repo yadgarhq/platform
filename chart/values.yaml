@@ -600,17 +600,35 @@ nats:
     enabled: false
 
   # ── AUTHENTICATION, AND EACH SERVICE GETS ITS OWN ACCOUNT ─────────────────
-  # TWO ACCOUNTS: `iam` publishes the cache-invalidation events and `gateway`
-  # subscribes to them. Add accounts rather than sharing one — a shared account
-  # cannot have any single service's access revoked, and `gateway`'s permissions
-  # could not be narrower than `iam`'s if the two shared a user.
+  # THREE ACCOUNTS: `iam` publishes the cache-invalidation events and `gateway`
+  # subscribes to them; `iam` sends each authentication event to `audit` as a
+  # request, and `audit` answers it. Add accounts rather than sharing one — a
+  # shared account cannot have any single service's access revoked, and
+  # `gateway`'s permissions could not be narrower than `iam`'s if the two shared
+  # a user.
   #
   # `gateway` PUBLISHES ONE SUBJECT, `yadgar.project.registry.changed`, and nothing
   # else. The allow list closes every other subject, its own reply inbox
   # included, on purpose: a compromised gateway cannot forge the revocation it is
   # supposed to be receiving. It subscribes to that subject and to the two iam
-  # subjects. `iam` is unchanged — publish-only on the two iam subjects, with
-  # `subscribe: {deny: ">"}`.
+  # subjects.
+  #
+  # THE AUDIT HOP IS A CORE NATS REQUEST AND ITS REPLY (audit AU3, ADR-1697,
+  # ADR-1698). iam's outbox relay sends each authentication event on
+  # `yadgar.audit.auth.record` with the reply inbox prefix `_INBOX_iam`, and
+  # deletes the outbox row only when `audit` replies. So:
+  #   - `iam` publishes the two iam subjects and `yadgar.audit.auth.record`, and
+  #     subscribes to `_INBOX_iam.>` and nothing else (its relay's request
+  #     multiplexer subscribes once to `_INBOX_iam.<nuid>.*`).
+  #   - `audit` subscribes to `yadgar.audit.auth.record` alone (queue group
+  #     `audit`) and publishes nothing. `allow_responses: true` lets it answer
+  #     each request it received, once, within two minutes (nats-server 2.14.6
+  #     defaults, `server/const.go:226-232`), above the relay's 60 s maximum.
+  #   - No account may publish into `_INBOX_iam.>`, so a reply reaches iam only
+  #     through `audit`'s `allow_responses`. A forged reply would make the relay
+  #     delete a row `audit-db` never stored.
+  # `scripts/tests/test_broker_permissions.py` checks these grants over every
+  # account in the render, not only these three.
   #
   # GETTING THIS LIST WRONG IS SILENT AT THE PUBLISHER. A permissions violation on
   # publish is an asynchronous `-ERR` from the server; the client call has already
@@ -659,8 +677,10 @@ nats:
                 allow:
                   - "yadgar.iam.credential.revoked"
                   - "yadgar.iam.user.teams-changed"
+                  - "yadgar.audit.auth.record"
               subscribe:
-                deny: ">"
+                allow:
+                  - "_INBOX_iam.>"
           - user: gateway
             password: << $NATS_PASSWORD_GATEWAY >>
             permissions:
@@ -672,6 +692,16 @@ nats:
                   - "yadgar.iam.credential.revoked"
                   - "yadgar.iam.user.teams-changed"
                   - "yadgar.project.registry.changed"
+          - user: audit
+            password: << $NATS_PASSWORD_AUDIT >>
+            permissions:
+              publish:
+                deny:
+                  - ">"
+              subscribe:
+                allow:
+                  - "yadgar.audit.auth.record"
+              allow_responses: true
 
   # ── TLS: TWO SOURCES, AND THE RENDER CHECK MAKES THEM AGREE (B-N2) ──────────
   # `tls.enabled` AND `tls.clientAuth` ARE THIS CHART'S OWN KEYS, REQUIRED WITH NO
@@ -691,7 +721,8 @@ nats:
   # `templates/render-checks.yaml` refuses anything but `true` here while
   # `nats.tls.enabled` is true.
   #
-  # A `nats-auth` / `nats-auth-gateway` ROTATION IS NOT A CONFIG CHANGE, so this
+  # A `nats-auth` / `nats-auth-gateway` / `nats-auth-audit` ROTATION IS NOT A
+  # CONFIG CHANGE, so this
   # checksum never sees one: the ConfigMap carries the literal text
   # `$NATS_PASSWORD`, never the password's bytes. ADR-0924 (ledger 1440) handles a
   # rotation with the wrapper and the liveness probe below instead.
@@ -700,7 +731,7 @@ nats:
   # The valkey pattern of ledger 1437, applied to the broker. Each password is a
   # Secret MOUNTED AS A DIRECTORY, never `secretKeyRef` env and never `subPath`
   # (kubelet never refreshes a `subPath` mount). The wrapper in `container.merge`
-  # hashes both files, THEN reads them into the two variables the config above
+  # hashes all three files, THEN reads them into the three variables the config above
   # expands, and `exec`s nats-server. The liveness probe re-checks that hash
   # beside `/healthz`, so once kubelet refreshes a rotated Secret on the node the
   # probe fails and kubelet restarts the container in place onto the new value.
@@ -708,7 +739,7 @@ nats:
   #
   # THE MOUNTS SIT OUTSIDE `/etc/`. The upstream chart copies every nats mount
   # under `/etc/` into the reloader (`reloader.natsVolumeMountPrefixes`), which
-  # needs neither password. The TLS leaf and CA stay OUT of the hash: the
+  # needs no password. The TLS leaf and CA stay OUT of the hash: the
   # reloader reloads them hot, and hashing them would restart the broker on every
   # leaf renewal.
   #
@@ -755,6 +786,15 @@ nats:
             items:
               - key: password
                 path: password
+      - op: add
+        path: /spec/volumes/-
+        value:
+          name: nats-auth-audit
+          secret:
+            secretName: nats-auth-audit
+            items:
+              - key: password
+                path: password
       # THE LIVENESS PROBE'S NAME FOR LOOPBACK, WITH TLS ON (yaadgaar 555). The
       # probe below verifies the leaf against the internal CA, and the leaf names
       # `nats`, never 127.0.0.1, so the probe dials `nats` and this entry maps that
@@ -765,9 +805,9 @@ nats:
           {{- if .Values.config.nats.tls.enabled }}[{op: add, path: /spec/hostAliases, value: [{ip: 127.0.0.1, hostnames: [nats]}]}]{{- end }}
 
   container:
-    # BOTH SECRETS ARE MINTED BY THE BOOTSTRAP JOB, as the Valkey password is.
-    # `nats-auth-gateway` is a SEPARATE Secret rather than a second key on
-    # `nats-auth`: the Job's Role grants `create` alone, and a key added to an
+    # ALL THREE SECRETS ARE MINTED BY THE BOOTSTRAP JOB, as the Valkey password
+    # is. `nats-auth-gateway` and `nats-auth-audit` are SEPARATE Secrets rather
+    # than more keys on `nats-auth`: the Job's Role grants `create` alone, and a key added to an
     # existing created Secret is a `create` against a name that already exists —
     # the API server answers 409, the script reads that as "already done", and
     # the key would never materialise on a cluster that has already bootstrapped.
@@ -794,7 +834,7 @@ nats:
       args:
         - |
           set -eu
-          sha256sum /var/run/secrets/nats-auth/iam/password /var/run/secrets/nats-auth/gateway/password > /var/run/nats/auth.sha256
+          sha256sum /var/run/secrets/nats-auth/iam/password /var/run/secrets/nats-auth/gateway/password /var/run/secrets/nats-auth/audit/password > /var/run/nats/auth.sha256
           cr="$(printf '\r')"
           nl="$(printf '\nx')"
           nl="${nl%x}"
@@ -810,9 +850,11 @@ nats:
           }
           NATS_PASSWORD="$(trimmed "/var/run/secrets/nats-auth/iam/password")"
           NATS_PASSWORD_GATEWAY="$(trimmed "/var/run/secrets/nats-auth/gateway/password")"
+          NATS_PASSWORD_AUDIT="$(trimmed "/var/run/secrets/nats-auth/audit/password")"
           [ -n "$NATS_PASSWORD" ] || { echo "nats: /var/run/secrets/nats-auth/iam/password is empty; refusing to start" >&2; exit 1; }
           [ -n "$NATS_PASSWORD_GATEWAY" ] || { echo "nats: /var/run/secrets/nats-auth/gateway/password is empty; refusing to start" >&2; exit 1; }
-          export NATS_PASSWORD NATS_PASSWORD_GATEWAY
+          [ -n "$NATS_PASSWORD_AUDIT" ] || { echo "nats: /var/run/secrets/nats-auth/audit/password is empty; refusing to start" >&2; exit 1; }
+          export NATS_PASSWORD NATS_PASSWORD_GATEWAY NATS_PASSWORD_AUDIT
           exec nats-server --config /etc/nats-config/nats.conf
     patch:
       - op: add
@@ -826,6 +868,12 @@ nats:
         value:
           name: nats-auth-gateway
           mountPath: /var/run/secrets/nats-auth/gateway
+          readOnly: true
+      - op: add
+        path: /volumeMounts/-
+        value:
+          name: nats-auth-audit
+          mountPath: /var/run/secrets/nats-auth/audit
           readOnly: true
       # The upstream `/healthz` check, kept, AND the hash. `httpGet` is removed
       # first because Kubernetes rejects a probe with two handlers. The URL is

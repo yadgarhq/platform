@@ -471,7 +471,7 @@ def bootstrap_job_failures(job: dict, expected_requests: int) -> list[str]:
 # objects (Issuer, Certificate, its Secret), KEDA 3 and 2, Prometheus 1 and 0,
 # mariadb-operator 0 and 0. The post-install probe: 3 loops, 2 objects.
 EXPECTED_SHAPES = {"preflight": (8, 5), "envoy-gateway-probe": (3, 2)}
-EXPECTED_REQUESTS = {"bootstrap-secrets": 4, "admin-bootstrap-token": 1}
+EXPECTED_REQUESTS = {"bootstrap-secrets": 5, "admin-bootstrap-token": 1}
 
 
 def test_each_probe_deadline_is_its_scripts_composed_bound():
@@ -539,8 +539,8 @@ def test_a_bootstrap_request_left_uncounted_reddens_the_deadline_arithmetic(tmp_
         "{{- $requests := 2 }}",
     )
     documents = render(copy, RELEASE_NAMESPACE, *API_VERSIONS, "-f", str(ADOPTER_VALUES), *EVERY_VARIANT_ON)
-    message = "\n".join(bootstrap_job_failures(job_named(documents, "bootstrap-secrets"), 4))
-    assert "bootstrap-secrets: activeDeadlineSeconds is 450 and its attempts need 500s" in message, message
+    message = "\n".join(bootstrap_job_failures(job_named(documents, "bootstrap-secrets"), 5))
+    assert "bootstrap-secrets: activeDeadlineSeconds is 500 and its attempts need 550s" in message, message
 
 
 def test_a_request_timeout_under_a_webhooks_reddens_the_probe_gate(tmp_path):

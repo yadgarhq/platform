@@ -97,7 +97,8 @@ EXPECTED_DECLARED_CONDITIONS = {
 
 # The clients each policy admits, by value, because they belong to other charts.
 EXPECTED_VALKEY_CLIENTS = ["gateway"]
-EXPECTED_NATS_CLIENTS = ["gateway", "iam"]
+# `audit` answers iam's relay on the broker (audit AU3, ADR-1697).
+EXPECTED_NATS_CLIENTS = ["audit", "gateway", "iam"]
 
 # ── THE PORTS ADMITTED FROM EVERY SOURCE, WRITTEN DOWN ───────────────────────
 # An ingress rule with no `from` matches ALL sources — every namespace, and
@@ -125,9 +126,9 @@ MONITORING_PORT = 8222
 SENTINEL_NAMESPACE = "sentinel-namespace-1999"
 NAMESPACE_LABEL = "kubernetes.io/metadata.name"
 
-# The two Secrets the bootstrap Job mints for the broker, by value, because the
+# The three Secrets the bootstrap Job mints for the broker, by value, because the
 # StatefulSet that reads them belongs to the upstream chart.
-EXPECTED_NATS_SECRETS = {"nats-auth", "nats-auth-gateway"}
+EXPECTED_NATS_SECRETS = {"nats-auth", "nats-auth-gateway", "nats-auth-audit"}
 
 # ── THE SERVICE THE CLIENTS DIAL, NAMED FOR EVERY RELEASE ────────────────────
 # `plans/retiring-the-deploy-copies.md` step 6a: `iam`'s and `gateway`'s
@@ -2059,3 +2060,29 @@ def test_the_other_three_edge_objects_are_field_equal_to_deploys_copies(tmp_path
         assert not differences, (
             f"{kind} is not field-equal to deploy's infra/tls/{name}.yaml: {differences}"
         )
+
+
+# ── AUDIT AU3: WITH THE BROKER OFF, THE AUDIT ACCOUNT RENDERS NOWHERE ─────────
+# `plans/the-audit-module.md` § AU3: "Given the render with `nats.create: false`,
+# then nothing changes from the base." The broker, its ConfigMap and
+# `nats-ingress` leave the render, and the bootstrap Job mints `nats-auth-audit`
+# only while the broker is on, so no object names `audit` at all.
+def audit_mentions(rendered: list[dict]) -> list[str]:
+    """`kind/name` of every rendered object whose text names `audit`. PURE."""
+    return sorted(
+        f"{document['kind']}/{document['metadata']['name']}"
+        for document in rendered
+        if "audit" in yaml.safe_dump(document).lower()
+    )
+
+
+def test_with_the_broker_off_no_object_names_the_audit_account(tmp_path):
+    values = overrides(tmp_path / "nats-off.yaml", "nats:\n  create: false\n")
+    assert audit_mentions(adopter_render(CHART, "-f", str(values))) == []
+
+
+def test_with_the_broker_on_the_audit_account_reaches_the_broker_objects():
+    """The companion: the census above is not passing because it reads nothing."""
+    mentions = audit_mentions(adopter_render())
+    for expected in ("ConfigMap/nats-config", "StatefulSet/nats", "NetworkPolicy/nats-ingress", "Job/bootstrap-secrets"):
+        assert expected in mentions, mentions
