@@ -161,9 +161,12 @@ SECRET_KEY = "password"
 PASSWORD_VOLUMES = {
     "nats-auth-iam": ("nats-auth", "/var/run/secrets/nats-auth/iam"),
     "nats-auth-gateway": ("nats-auth-gateway", "/var/run/secrets/nats-auth/gateway"),
+    # audit AU3 (ADR-1697): `audit` answers iam's relay on the broker as its own user.
+    "nats-auth-audit": ("nats-auth-audit", "/var/run/secrets/nats-auth/audit"),
 }
 PASSWORD_FILES = tuple(f"{directory}/{SECRET_KEY}" for _, directory in PASSWORD_VOLUMES.values())
-IAM_FILE, GATEWAY_FILE = PASSWORD_FILES
+IAM_FILE, GATEWAY_FILE, AUDIT_FILE = PASSWORD_FILES
+PASSWORD_VARIABLES = ("NATS_PASSWORD", "NATS_PASSWORD_GATEWAY", "NATS_PASSWORD_AUDIT")
 HASH_FILE = "/var/run/nats/auth.sha256"
 CONFIG_FILE = "/etc/nats-config/nats.conf"
 LIVENESS = (
@@ -302,18 +305,44 @@ def test_the_wrapper_hashes_first_reads_second_and_execs_nats_server(tmp_path, p
     assert lines[0] == "set -eu", f"the wrapper must stop on the first failure: {lines[0]!r}"
     assert lines[-1] == f"exec nats-server --config {CONFIG_FILE}", lines[-1]
 
-    hash_line = f"sha256sum {IAM_FILE} {GATEWAY_FILE} > {HASH_FILE}"
+    hash_line = f"sha256sum {IAM_FILE} {GATEWAY_FILE} {AUDIT_FILE} > {HASH_FILE}"
     assert hash_line in lines, f"expected the hash line {hash_line!r} in:\n{script}"
     hash_at = script.index(hash_line)
     for path in PASSWORD_FILES:
         assert script.index(f'"{path}"') > hash_at, f"{path} is read before it is hashed"
     assert "/etc/nats-certs" not in script, "the TLS material is the reloader's, never in the hash"
 
-    for variable in ("NATS_PASSWORD", "NATS_PASSWORD_GATEWAY"):
+    for variable, path in zip(PASSWORD_VARIABLES, PASSWORD_FILES):
+        assert f'{variable}="$(trimmed "{path}")"' in lines, f"{variable} is not read from {path}"
         check = f'[ -n "${variable}" ]'
         assert check in script, f"an empty {variable} must refuse to start"
         assert script.index(check) < script.index("exec nats-server")
-    assert "export NATS_PASSWORD NATS_PASSWORD_GATEWAY" in lines, script
+    assert f"export {' '.join(PASSWORD_VARIABLES)}" in lines, script
+
+
+def hashed_files(documents: list[dict]) -> list[str]:
+    """The files the wrapper hashes into the file the liveness probe re-checks. PURE."""
+    script = wrapper_script(pod_spec(documents))
+    (line,) = [line.strip() for line in script.splitlines() if line.strip().endswith(f"> {HASH_FILE}")]
+    return line.removeprefix("sha256sum ").removesuffix(f" > {HASH_FILE}").split()
+
+
+@POSTURES
+def test_the_liveness_hash_covers_all_three_password_files(tmp_path, posture):
+    """audit AU3: a rotated `nats-auth-audit` restarts the broker as the other two do."""
+    documents = adopter_render(tmp_path, posture)
+    assert hashed_files(documents) == list(PASSWORD_FILES)
+    liveness = container(pod_spec(documents), BROKER_CONTAINER_NAME)["livenessProbe"]["exec"]["command"][2]
+    assert liveness.startswith(f"sha256sum -c -s {HASH_FILE} && "), liveness
+
+
+def test_a_missing_audit_mount_reddens_the_wiring_gate(tmp_path):
+    """Mutation check: the gate names the audit volume when its mount is gone."""
+    documents = adopter_render(tmp_path)
+    nats = container(pod_spec(documents), BROKER_CONTAINER_NAME)
+    nats["volumeMounts"] = [m for m in nats["volumeMounts"] if m["name"] != "nats-auth-audit"]
+    failures = file_wiring_failures(documents)
+    assert failures == ["the nats container does not mount 'nats-auth-audit'"], failures
 
 
 @POSTURES
@@ -551,7 +580,7 @@ def test_a_raw_string_under_the_config_is_refused(tmp_path, posture, case):
     assert "copies a `<< >>` string into nats.conf as raw text" in result.stderr, result.stderr
 
 
-OWN_RAW_STRINGS = ("<< $NATS_PASSWORD >>", "<< $NATS_PASSWORD_GATEWAY >>")
+OWN_RAW_STRINGS = ("<< $NATS_PASSWORD >>", "<< $NATS_PASSWORD_GATEWAY >>", "<< $NATS_PASSWORD_AUDIT >>")
 
 
 def raw_strings_in(node) -> list[str]:
@@ -797,7 +826,7 @@ POD_ENV = {"SERVER_NAME": "nats-0"}
 
 def pod_env_covers_the_config(conf: str) -> None:
     referenced = set(re.findall(r"\$([A-Z_][A-Z0-9_]*)", conf))
-    missing = referenced - set(POD_ENV) - {"NATS_PASSWORD", "NATS_PASSWORD_GATEWAY"}
+    missing = referenced - set(POD_ENV) - set(PASSWORD_VARIABLES)
     assert not missing, f"the rendered config references {sorted(missing)}, which this gate does not supply"
 
 
@@ -864,6 +893,7 @@ def test_the_rendered_wrapper_heals_a_rotation_against_a_real_broker(tmp_path):
         seed(broker, conf)
         write_password(broker, IAM_FILE, "iam-old")
         write_password(broker, GATEWAY_FILE, "gateway-old")
+        write_password(broker, AUDIT_FILE, "audit-old")
         launch(broker, script)
         wait_live(broker, liveness)
         assert "PONG" in connect_answer(broker, "gateway", "gateway-old")
@@ -881,6 +911,16 @@ def test_the_rendered_wrapper_heals_a_rotation_against_a_real_broker(tmp_path):
         assert "Authorization Violation" in connect_answer(broker, "gateway", "gateway-old")
         assert "PONG" in connect_answer(broker, "iam", "iam-old"), "the unrotated account broke"
 
+        # audit AU3: the third account rotates the same way.
+        assert "PONG" in connect_answer(broker, "audit", "audit-old")
+        write_password(broker, AUDIT_FILE, "audit-new")
+        assert probe(broker, liveness) != 0, "liveness passed after the audit password file changed"
+        stop(broker)
+        launch(broker, script)
+        wait_live(broker, liveness)
+        assert "PONG" in connect_answer(broker, "audit", "audit-new")
+        assert "Authorization Violation" in connect_answer(broker, "audit", "audit-old")
+
 
 @pytest.mark.parametrize("ending", ["\\r\\n", "\\n\\r\\n", "\\r\\n\\r\\n\\n"], ids=["crlf", "lf-crlf", "mixed-run"])
 def test_a_password_file_with_trailing_cr_and_lf_is_trimmed_as_the_clients_trim(tmp_path, ending):
@@ -889,10 +929,12 @@ def test_a_password_file_with_trailing_cr_and_lf_is_trimmed_as_the_clients_trim(
         seed(broker, conf)
         write_password(broker, IAM_FILE, f"iam-pw{ending}")
         write_password(broker, GATEWAY_FILE, f"gateway-pw{ending}")
+        write_password(broker, AUDIT_FILE, f"audit-pw{ending}")
         launch(broker, script)
         wait_live(broker, liveness)
         assert "PONG" in connect_answer(broker, "iam", "iam-pw"), "the broker did not take the trimmed value"
         assert "PONG" in connect_answer(broker, "gateway", "gateway-pw")
+        assert "PONG" in connect_answer(broker, "audit", "audit-pw")
 
 
 @pytest.mark.parametrize(
@@ -920,28 +962,33 @@ def test_the_wrapper_exports_exactly_what_the_clients_send(tmp_path, written, ex
     assert script.count(exec_line) == 1, script
     # Hex, because Python's text mode reads a `\r` in stdout back as `\n`.
     probe_script = script.replace(
-        exec_line, 'printf "%s|%s" "$NATS_PASSWORD" "$NATS_PASSWORD_GATEWAY" | od -An -tx1 | tr -d " \\n"'
+        exec_line,
+        'printf "%s|%s|%s" "$NATS_PASSWORD" "$NATS_PASSWORD_GATEWAY" "$NATS_PASSWORD_AUDIT" | od -An -tx1 | tr -d " \\n"',
     )
     with Broker(image) as broker:
         seed(broker, conf)
         write_password(broker, IAM_FILE, written)
         write_password(broker, GATEWAY_FILE, "gateway-pw\\n")
+        write_password(broker, AUDIT_FILE, "audit-pw\\r\\n")
         result = broker.exec("sh", "-c", probe_script)
         assert result.returncode == 0, result.stderr
         got = bytes.fromhex(result.stdout.strip()).decode()
-        assert got == f"{exported}|gateway-pw", repr(got)
+        assert got == f"{exported}|gateway-pw|audit-pw", repr(got)
 
 
 @pytest.mark.parametrize("contents", ["empty", "missing", "only-newlines"])
-def test_the_rendered_wrapper_refuses_to_start_without_a_password(tmp_path, contents):
+@pytest.mark.parametrize("bad", [GATEWAY_FILE, AUDIT_FILE], ids=["gateway", "audit"])
+def test_the_rendered_wrapper_refuses_to_start_without_a_password(tmp_path, contents, bad):
     image, script, _, conf = rendered_pieces(tmp_path)
     with Broker(image) as broker:
         seed(broker, conf)
-        write_password(broker, IAM_FILE, "iam-pw")
+        for path in PASSWORD_FILES:
+            if path != bad:
+                write_password(broker, path, "pw")
         if contents == "empty":
-            write_password(broker, GATEWAY_FILE, "")
+            write_password(broker, bad, "")
         elif contents == "only-newlines":
-            write_password(broker, GATEWAY_FILE, "\\r\\n\\n")
+            write_password(broker, bad, "\\r\\n\\n")
         started = broker.exec("sh", "-c", script, env=POD_ENV)
         assert started.returncode != 0, f"the wrapper started nats-server with a {contents} password file"
         assert broker.exec("sh", "-c", "pgrep nats-server").returncode != 0, "a broker is running"
@@ -998,6 +1045,7 @@ def test_the_rendered_tls_probe_passes_and_plain_http_is_gone_against_a_real_bro
         seed_tls(broker, throwaway_pki(tmp_path / "pki"))
         write_password(broker, IAM_FILE, "iam-pw")
         write_password(broker, GATEWAY_FILE, "gateway-pw")
+        write_password(broker, AUDIT_FILE, "audit-pw")
         launch(broker, wrapper_script(spec))
         wait_live(broker, liveness)
         # THE PROBE VERIFIES (yaadgaar 555): against a trust file without the

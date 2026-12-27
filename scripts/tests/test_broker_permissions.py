@@ -132,17 +132,29 @@ def test_red_03_deleting_either_entry_reddens_the_pin(
 # lets the gateway publish either iam subject, or that widens either allow list
 # to a wildcard: a compromised gateway could then forge the evictions and
 # revocations it is meant only to receive. So each account's permissions must
-# equal exactly the subjects below. `iam` publishes the two iam subjects and
-# subscribes to nothing. The gateway subscribes to the two iam subjects plus
+# equal exactly the subjects below. `iam` publishes the two iam subjects and the
+# audit subject, and subscribes to its own reply inbox `_INBOX_iam.>` and
+# nothing else (audit AU3, ADR-1697, ADR-1698): its outbox relay sends each
+# authentication event as a core NATS request and reads the reply there. The
+# gateway subscribes to the two iam subjects plus
 # `yadgar.project.registry.changed`, and publishes that one subject and nothing
-# else (projects refactor stage PX-P, yaadgaar 1079).
+# else (projects refactor stage PX-P, yaadgaar 1079). `audit` subscribes to the
+# audit subject alone, publishes nothing, and answers each request it received
+# once through `allow_responses`.
 SUBJECTS = ["yadgar.iam.credential.revoked", TEAMS_CHANGED]
 REGISTRY_CHANGED = "yadgar.project.registry.changed"
+AUDIT_SUBJECT = "yadgar.audit.auth.record"
+IAM_INBOX = "_INBOX_iam.>"
 EXACT_PERMISSIONS = {
-    "iam": {"publish": {"allow": SUBJECTS}, "subscribe": {"deny": ">"}},
+    "iam": {"publish": {"allow": [*SUBJECTS, AUDIT_SUBJECT]}, "subscribe": {"allow": [IAM_INBOX]}},
     "gateway": {
         "publish": {"allow": [REGISTRY_CHANGED]},
         "subscribe": {"allow": [*SUBJECTS, REGISTRY_CHANGED]},
+    },
+    "audit": {
+        "publish": {"deny": [">"]},
+        "subscribe": {"allow": [AUDIT_SUBJECT]},
+        "allow_responses": True,
     },
 }
 
@@ -174,9 +186,10 @@ def chart_with_values(destination: Path, old: str, new: str) -> Path:
 GATEWAY_PUBLISH_ALLOW = (
     f'              publish:\n                allow:\n                  - "{REGISTRY_CHANGED}"\n'
 )
-IAM_SUBSCRIBE_DENY = '              subscribe:\n                deny: ">"\n'
+IAM_SUBSCRIBE_ALLOW = f'              subscribe:\n                allow:\n                  - "{IAM_INBOX}"\n'
 TEAMS_CHANGED_LINE = f'                  - "{TEAMS_CHANGED}"\n'
 REGISTRY_CHANGED_LINE = f'                  - "{REGISTRY_CHANGED}"\n'
+AUDIT_SUBJECT_LINE = f'                  - "{AUDIT_SUBJECT}"\n'
 
 
 @pytest.mark.parametrize(
@@ -195,10 +208,11 @@ REGISTRY_CHANGED_LINE = f'                  - "{REGISTRY_CHANGED}"\n'
             + '                  - "yadgar.iam.credential.revoked"',
             "gateway",
         ),
-        (IAM_SUBSCRIBE_DENY, f'              subscribe:\n                allow:\n{TEAMS_CHANGED_LINE}', "iam"),
+        (IAM_SUBSCRIBE_ALLOW, IAM_SUBSCRIBE_ALLOW + TEAMS_CHANGED_LINE, "iam"),
         (
-            f'                  - "yadgar.iam.credential.revoked"\n{TEAMS_CHANGED_LINE}              subscribe:',
-            '                  - "yadgar.iam.>"\n              subscribe:',
+            f'                  - "yadgar.iam.credential.revoked"\n{TEAMS_CHANGED_LINE}{AUDIT_SUBJECT_LINE}'
+            "              subscribe:",
+            '                  - "yadgar.iam.>"\n' + AUDIT_SUBJECT_LINE + "              subscribe:",
             "iam",
         ),
         (
@@ -219,3 +233,160 @@ REGISTRY_CHANGED_LINE = f'                  - "{REGISTRY_CHANGED}"\n'
 def test_a_widened_permission_reddens_the_pin(tmp_path: Path, old: str, new: str, user: str) -> None:
     drift = permission_drift(broker_users(render(chart_with_values(tmp_path, old, new))))
     assert len(drift) == 1 and drift[0].startswith(f"user `{user}` permissions"), drift
+
+
+# ── AUDIT AU3: WHO MAY TOUCH THE AUDIT SUBJECT AND IAM'S REPLY INBOX ──────────
+# `plans/the-audit-module.md` (yadgarhq/docs) § AU3, ADR-1697, ADR-1698. iam's
+# outbox relay sends each authentication event as a core NATS request on
+# `yadgar.audit.auth.record` with the inbox prefix `_INBOX_iam`, and deletes the
+# outbox row when the reply arrives. So a forged request writes a false row, and
+# a forged reply deletes a row `audit-db` never stored. The pins below read the
+# grants over EVERY user the render carries, through a NATS subject matcher, so a
+# fourth account that can reach either subject reddens here by name, and not
+# only a change to the three accounts `EXACT_PERMISSIONS` names.
+#
+# THE MATCHER FOLLOWS nats-server 2.14.6. A token `*` matches one token and a
+# final `>` matches one or more. A direction with no `allow` list permits every
+# subject; with one, only the subjects it matches. A `deny` match always wins.
+# `deny` and `allow` may each be one string or a list. `allow_responses` is not
+# a publish grant: it lets a subscriber answer one reply per request it received
+# (nats-server `server/const.go:226-232`), and that is how a reply reaches iam.
+AUDIT_PROBE = AUDIT_SUBJECT
+INBOX_PROBE = "_INBOX_iam.x.y"
+
+
+def subject_matches(pattern: str, subject: str) -> bool:
+    """True when the NATS subject `pattern` matches the literal `subject`. PURE."""
+    wanted, given = pattern.split("."), subject.split(".")
+    for index, token in enumerate(wanted):
+        if token == ">":
+            return index == len(wanted) - 1 and len(given) > index
+        if index >= len(given) or (token != "*" and token != given[index]):
+            return False
+    return len(wanted) == len(given)
+
+
+def as_list(value) -> list[str]:
+    if value is None:
+        return []
+    return [value] if isinstance(value, str) else list(value)
+
+
+def permits(user: dict, direction: str, subject: str) -> bool:
+    """True when `user`'s rendered permissions let it `direction` on `subject`. PURE."""
+    grant = (user.get("permissions") or {}).get(direction)
+    if grant is None:
+        return True
+    if isinstance(grant, (str, list)):
+        grant = {"allow": grant}
+    if any(subject_matches(pattern, subject) for pattern in as_list(grant.get("deny"))):
+        return False
+    if "allow" not in grant:
+        return True
+    return any(subject_matches(pattern, subject) for pattern in as_list(grant.get("allow")))
+
+
+def holders(users: dict[str, dict], direction: str, subject: str) -> list[str]:
+    """Every user that may `direction` on `subject`, sorted. PURE."""
+    return sorted(name for name, user in users.items() if permits(user, direction, subject))
+
+
+def audit_grant_drift(users: dict[str, dict]) -> list[str]:
+    """Every way the rendered users break AU3's grant rule. PURE."""
+    expected = (
+        ("publish", AUDIT_PROBE, ["iam"]),
+        ("subscribe", AUDIT_PROBE, ["audit"]),
+        ("subscribe", INBOX_PROBE, ["iam"]),
+        ("publish", INBOX_PROBE, []),
+    )
+    return [
+        f"{direction} {subject}: {holders(users, direction, subject)} != {who}"
+        for direction, subject, who in expected
+        if holders(users, direction, subject) != who
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "subject", "expected"),
+    [
+        (AUDIT_SUBJECT, AUDIT_SUBJECT, True),
+        ("yadgar.audit.*.record", AUDIT_SUBJECT, True),
+        ("yadgar.>", AUDIT_SUBJECT, True),
+        (">", AUDIT_SUBJECT, True),
+        ("yadgar.audit", AUDIT_SUBJECT, False),
+        ("yadgar.audit.auth.record.x", AUDIT_SUBJECT, False),
+        (IAM_INBOX, INBOX_PROBE, True),
+        (IAM_INBOX, "_INBOX_iam", False),
+        ("_INBOX.>", INBOX_PROBE, False),
+        ("*", AUDIT_SUBJECT, False),
+    ],
+)
+def test_the_subject_matcher_follows_nats(pattern: str, subject: str, expected: bool) -> None:
+    assert subject_matches(pattern, subject) is expected
+
+
+@pytest.mark.parametrize(
+    ("permissions", "expected"),
+    [
+        ({}, True),
+        ({"publish": {"deny": ">"}}, False),
+        ({"publish": {"deny": [">"]}}, False),
+        ({"publish": {"allow": [AUDIT_SUBJECT]}}, True),
+        ({"publish": {"allow": ["yadgar.iam.>"]}}, False),
+        ({"publish": {"allow": [">"], "deny": [AUDIT_SUBJECT]}}, False),
+        ({"publish": [AUDIT_SUBJECT]}, True),
+        ({"subscribe": {"allow": [AUDIT_SUBJECT]}}, True),
+        ({"publish": {"deny": [">"]}, "allow_responses": True}, False),
+    ],
+    ids=[
+        "no-block-permits-all", "deny-scalar", "deny-list", "allow-hit", "allow-miss",
+        "deny-wins", "bare-list-is-allow", "other-direction-open", "allow-responses-is-not-publish",
+    ],
+)
+def test_permits_reads_a_grant_as_nats_does(permissions: dict, expected: bool) -> None:
+    assert permits({"permissions": permissions}, "publish", AUDIT_SUBJECT) is expected
+
+
+def test_the_audit_account_is_subscribe_only_and_answers_through_allow_responses() -> None:
+    users = broker_users(render(CHART))
+    assert users["audit"]["permissions"] == {
+        "publish": {"deny": [">"]},
+        "subscribe": {"allow": [AUDIT_SUBJECT]},
+        "allow_responses": True,
+    }, users["audit"]
+
+
+def test_only_iam_publishes_and_only_audit_reads_the_audit_subject_and_no_one_forges_a_reply() -> None:
+    assert audit_grant_drift(broker_users(render(CHART))) == []
+
+
+AUDIT_BLOCK_PUBLISH = '              publish:\n                deny:\n                  - ">"\n'
+GATEWAY_SUBSCRIBE_TAIL = REGISTRY_CHANGED_LINE + "          - user: audit\n"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "drift"),
+    [
+        # An extra publish grant: the gateway may also publish the audit subject.
+        (GATEWAY_PUBLISH_ALLOW, GATEWAY_PUBLISH_ALLOW + AUDIT_SUBJECT_LINE, f"publish {AUDIT_PROBE}"),
+        # An extra publish grant: `audit` may publish into iam's inbox, so it can forge a reply.
+        (
+            AUDIT_BLOCK_PUBLISH,
+            f'              publish:\n                allow:\n                  - "{IAM_INBOX}"\n',
+            f"publish {INBOX_PROBE}",
+        ),
+        # A missing inbox grant: iam's relay never reads a reply, so it acks nothing.
+        (IAM_SUBSCRIBE_ALLOW, '              subscribe:\n                deny: ">"\n', f"subscribe {INBOX_PROBE}"),
+        # A wider inbox grant: the gateway may read iam's replies.
+        (
+            GATEWAY_SUBSCRIBE_TAIL,
+            REGISTRY_CHANGED_LINE + '                  - "_INBOX_iam.>"\n' + "          - user: audit\n",
+            f"subscribe {INBOX_PROBE}",
+        ),
+    ],
+    ids=["gateway_publishes_audit", "audit_publishes_inbox", "iam_inbox_missing", "gateway_reads_inbox"],
+)
+def test_a_wrong_audit_grant_reddens_the_audit_pin(tmp_path: Path, old: str, new: str, drift: str) -> None:
+    users = broker_users(render(chart_with_values(tmp_path, old, new)))
+    failures = audit_grant_drift(users)
+    assert len(failures) == 1 and failures[0].startswith(drift), failures
