@@ -16,7 +16,7 @@ WHAT THIS PINS, over the render of `example/values.yaml`:
      serving leaves, and the same dnsName never appears twice in one leaf.
 
 MEASURED, not allow-listed: on this chart today no commonName repeats and no
-serving dnsName repeats (30 Certificates, 19 serving leaves incl. the edge leaf).
+serving dnsName repeats (33 Certificates, 21 serving leaves incl. the edge leaf).
 There is no shared SAN to exempt. If one becomes legitimate, it needs a ruling and
 an explicit entry here, not a silent loosening.
 
@@ -43,11 +43,11 @@ API_VERSIONS = tuple(
 
 SERVER = "server auth"
 
-# MEASURED against `helm template chart -f example/values.yaml`: 30 Certificates,
-# 29 of them leaves: 19 serving (18 internal plus the edge leaf), 10 client.
+# MEASURED against `helm template chart -f example/values.yaml`: 33 Certificates,
+# 32 of them leaves: 21 serving (20 internal plus the edge leaf), 11 client.
 # Literals, not derived from the render.
-CERTIFICATE_FLOOR = 30
-SERVING_LEAF_FLOOR = 19
+CERTIFICATE_FLOOR = 33
+SERVING_LEAF_FLOOR = 21
 
 
 def render(chart: Path, *arguments: str) -> list[dict]:
