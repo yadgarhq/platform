@@ -2066,7 +2066,17 @@ def test_the_other_three_edge_objects_are_field_equal_to_deploys_copies(tmp_path
 # `plans/the-audit-module.md` § AU3: "Given the render with `nats.create: false`,
 # then nothing changes from the base." The broker, its ConfigMap and
 # `nats-ingress` leave the render, and the bootstrap Job mints `nats-auth-audit`
-# only while the broker is on, so no object names `audit` at all.
+# only while the broker is on, so no object names the audit ACCOUNT.
+#
+# THE THREE AUDIT LEAVES ARE THE ONE EXCEPTION, and they are named, not
+# filtered by kind (audit P7, yaadgaar #840). `audit-db-tls`, `audit-tls` and
+# `audit-client-tls` are TLS identities for the `audit` and `audit-db` modules.
+# They follow `certificates.create`, not `nats.create`, so they stay when the
+# broker leaves. The census below must find exactly these three and nothing
+# else, so any other object that names `audit` still reddens it.
+AUDIT_LEAVES = ["Certificate/audit-client-tls", "Certificate/audit-db-tls", "Certificate/audit-tls"]
+
+
 def audit_mentions(rendered: list[dict]) -> list[str]:
     """`kind/name` of every rendered object whose text names `audit`. PURE."""
     return sorted(
@@ -2078,7 +2088,7 @@ def audit_mentions(rendered: list[dict]) -> list[str]:
 
 def test_with_the_broker_off_no_object_names_the_audit_account(tmp_path):
     values = overrides(tmp_path / "nats-off.yaml", "nats:\n  create: false\n")
-    assert audit_mentions(adopter_render(CHART, "-f", str(values))) == []
+    assert audit_mentions(adopter_render(CHART, "-f", str(values))) == AUDIT_LEAVES
 
 
 def test_with_the_broker_on_the_audit_account_reaches_the_broker_objects():
