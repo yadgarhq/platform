@@ -47,9 +47,9 @@ internalCA:
     size: 256
     rotationPolicy: Never
 
-# ── THE TWENTY-EIGHT INTERNAL LEAVES, AND THE LADDER ACROSS THEM ────────────
+# ── THE THIRTY-ONE INTERNAL LEAVES, AND THE LADDER ACROSS THEM ──────────────
 # READ THIS BEFORE ADDING OR MOVING A LEAF. The `renewBefore` values below are one
-# invariant, not twenty-eight settings. They are distinct and six hours apart so that AT
+# invariant, not thirty-one settings. They are distinct and six hours apart so that AT
 # MOST ONE SERVICE RESTARTS PER RENEWAL INSTANT, and a leaf renews every
 # `duration - renewBefore`, so a distinct `renewBefore` is a distinct period as
 # well as a distinct instant and the separations grow rather than drifting back
@@ -60,11 +60,11 @@ internalCA:
 # 720h IS DELIBERATELY ABSENT FROM THIS MAP. It belongs to the EDGE leaf under
 # `edgeTLS` below, which a different authority issues and a different toggle
 # renders. The ladder is shared across both: a step is free only if NEITHER uses
-# it. THE NEXT FREE STEP IS 894h, then 900h. Never a value already in use.
+# it. THE NEXT FREE STEP IS 912h, then 918h. Never a value already in use.
 #
 # THE LEAVES ARE A MAP KEYED BY NAME, CARRYING THE `renewBefore` EXPLICITLY, and
 # no template derives one. A range over a list of modules that computed the step
-# from an index would render the same twenty-eight objects today and destroy the invariant
+# from an index would render the same thirty-one objects today and destroy the invariant
 # the moment the list was reordered — the value would follow the position instead
 # of the leaf. The template ranges over THIS map, and every rung is a line
 # somebody wrote down.
@@ -220,6 +220,22 @@ certificates:
       clusterLocalNames: true
       usages: [server auth, digital signature]
       renewBefore: 882h
+    # THE HEAT MODULE'S SERVING LEAVES (P13 of yadgarhq/docs
+    # `plans/the-background-modules.md`, yaadgaar #1048, #1191). `heat-db-tls` is
+    # mounted by `heat-db` and its `ca.crt` verifies `heat-db` for `heat`
+    # (`heatDb.tls.caSecret`); `heat-tls` is mounted by `heat`, which serves gRPC
+    # health only. 894h and 900h were the next free steps when they were added,
+    # with 906h for `heat-client-tls` below.
+    heat-db-tls:
+      commonName: heat-db
+      clusterLocalNames: true
+      usages: [server auth, digital signature]
+      renewBefore: 894h
+    heat-tls:
+      commonName: heat
+      clusterLocalNames: true
+      usages: [server auth, digital signature]
+      renewBefore: 900h
 
     # ── CLIENT LEAVES ────────────────────────────────────────────────────────
     # A SEPARATE LEAF FOR THE CALLING DIRECTION, with a separate key and a
@@ -286,6 +302,16 @@ certificates:
       commonName: audit-caller
       usages: [client auth, digital signature]
       renewBefore: 888h
+    # `heat`'S CALLING LEAF (background P13): presented to `memory`, whose caller
+    # gate admits only the common name `heat-caller` on `AdjustHeat` and
+    # `ListHeatTargets` (ADR-1834), and to `heat-db`, which admits `heat-caller`
+    # and no other caller. The heat chart's `memory.tls.clientCertSecret` and
+    # `heatDb.tls.clientCertSecret` default to this Secret. 906h was the next
+    # free step when it was added.
+    heat-client-tls:
+      commonName: heat-caller
+      usages: [client auth, digital signature]
+      renewBefore: 906h
 
 # ── THE EDGE LEAF, WHICH THIS CHART DOES NOT ISSUE ───────────────────────────
 # A DIFFERENT AUTHORITY SIGNS THIS ONE, and that is the whole reason it sits
