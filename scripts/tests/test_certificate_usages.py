@@ -89,8 +89,8 @@ CLIENT = "client auth"
 # one of the thirty-three except the CA root, which the wall exempts by `isCA` rather than
 # judging). Literals, not derived from the render they gate — the whole point of a
 # floor is that it does not move with the thing it is measuring.
-CERTIFICATE_FLOOR = 33
-LEAF_FLOOR = 32
+CERTIFICATE_FLOOR = 35
+LEAF_FLOOR = 34
 
 
 def helm(*arguments: str) -> subprocess.CompletedProcess[str]:

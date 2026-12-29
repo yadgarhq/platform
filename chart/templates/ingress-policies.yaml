@@ -49,10 +49,10 @@ spec:
       {{- dict "app.kubernetes.io/name" .Values.valkey.name | toYaml | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    # THE ONE CONSUMER IS `gateway`, and that is the module chart's pod label
-    # rather than anything this chart renders — no render can resolve it, so
-    # the suite asserts it BY VALUE and says so. Each new consumer of the cache
-    # is a line added here; the header of the cache's own file describes more
+    # THE CONSUMERS ARE `gateway`, `rank` AND `embed` (cache CP3), and those are
+    # the module charts' pod labels rather than anything this chart renders — no
+    # render can resolve them, so the suite asserts them BY VALUE and says so.
+    # Each new consumer of the cache is a line added here; the header of the cache's own file describes more
     # that will arrive.
     #
     # THE PORT LIST FOLLOWS `valkey.tls.{plaintext,enabled}` (B-V2), the same
@@ -63,6 +63,12 @@ spec:
         - podSelector:
             matchLabels:
               app: gateway
+        - podSelector:
+            matchLabels:
+              app: rank
+        - podSelector:
+            matchLabels:
+              app: embed
       ports:
         {{- if $valkeyTLS.plaintext }}
         - protocol: TCP
