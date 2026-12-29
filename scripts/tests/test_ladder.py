@@ -90,10 +90,10 @@ API_VERSIONS = tuple(
 CERTIFICATES_AT_THE_DEFAULTS = 0
 
 # R2 — `example/values.yaml`: the thirty-one internal leaves, the CA root, the edge leaf.
-CERTIFICATES_WITH_THE_EDGE_LEAF = 33
+CERTIFICATES_WITH_THE_EDGE_LEAF = 35
 
 # R3 — R2 with `edgeTLS.create` false: the same, less the edge leaf.
-CERTIFICATES_WITHOUT_THE_EDGE_LEAF = 32
+CERTIFICATES_WITHOUT_THE_EDGE_LEAF = 34
 
 # THE LADDER ITSELF, as the set of values and not as a count of leaves. Stated this
 # way on purpose: "fourteen leaf values, pairwise distinct" leaves the literal fourteen
@@ -152,6 +152,10 @@ LADDER = {
     "894h",
     "900h",
     "906h",
+    # rank-client-tls and embed-client-tls: the recall modules' calling leaves
+    # (cache CP3, yaadgaar #1400, #1402): the next two free steps.
+    "912h",
+    "918h",
 }
 LADDER_WITHOUT_THE_EDGE_LEAF = LADDER - {"720h"}
 
@@ -344,7 +348,7 @@ def test_two_leaves_on_one_rung_are_refused(tmp_path):
     )
     message = "\n".join(failures)
     assert failures, "two leaves shared one rung and the ladder gate passed"
-    assert "expected 32 distinct renewBefore values, found 31" in message
+    assert "expected 34 distinct renewBefore values, found 33" in message
     assert "iam-tls" in message and "task-tls" in message
 
 
@@ -357,7 +361,7 @@ def test_renaming_the_leaves_key_is_refused(tmp_path):
     )
     message = "\n".join(failures)
     assert failures, "the thirteen leaves vanished and the ladder gate passed"
-    assert "expected 33 Certificate objects, found 2" in message
+    assert "expected 35 Certificate objects, found 2" in message
 
 
 # ── R3: R2 with the edge leaf off ────────────────────────────────────────────
@@ -402,7 +406,7 @@ def test_two_leaves_on_one_rung_are_refused_without_the_edge_leaf(tmp_path):
     )
     message = "\n".join(failures)
     assert failures, "two leaves shared one rung and the ladder gate passed"
-    assert "expected 31 distinct renewBefore values, found 30" in message
+    assert "expected 33 distinct renewBefore values, found 32" in message
     assert "iam-tls" in message and "task-tls" in message
 
 
@@ -420,7 +424,7 @@ def test_renaming_the_leaves_key_without_the_edge_leaf_leaves_the_ca_root_alone(
     )
     message = "\n".join(failures)
     assert failures, "the thirteen leaves vanished and the ladder gate passed"
-    assert "expected 32 Certificate objects, found 1" in message
+    assert "expected 34 Certificate objects, found 1" in message
 
 
 # ── THE EDGE LEAF'S ISSUER FALLS BACK TO THE INTERNAL CA ─────────────────────

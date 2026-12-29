@@ -96,7 +96,7 @@ EXPECTED_DECLARED_CONDITIONS = {
 }
 
 # The clients each policy admits, by value, because they belong to other charts.
-EXPECTED_VALKEY_CLIENTS = ["gateway"]
+EXPECTED_VALKEY_CLIENTS = ["embed", "gateway", "rank"]
 # `audit` answers iam's relay on the broker (audit AU3, ADR-1697).
 EXPECTED_NATS_CLIENTS = ["audit", "gateway", "iam"]
 
@@ -1111,7 +1111,7 @@ def test_the_valkey_policy_selects_the_pods_this_chart_renders():
         policy
     )
     assert client_names(policy) == EXPECTED_VALKEY_CLIENTS, (
-        f"valkey-ingress admits {client_names(policy)}; the one consumer is "
+        f"valkey-ingress admits {client_names(policy)}; the consumers are "
         f"{EXPECTED_VALKEY_CLIENTS} and a client added here is a client somebody "
         f"decided to admit"
     )
