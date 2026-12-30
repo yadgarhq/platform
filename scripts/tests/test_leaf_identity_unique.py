@@ -35,6 +35,8 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 CHART = REPO / "chart"
 ADOPTER_VALUES = REPO / "example" / "values.yaml"
+# The opt-in Valkey callers ON (yaadgaar 1433): these gates read the whole leaf set.
+CALLERS_ON = REPO / "scripts" / "tests" / "fixtures" / "callers-on.yaml"
 
 DECLARED_API_VERSIONS = ("cert-manager.io/v1", "gateway.envoyproxy.io/v1alpha1", "postgresql.cnpg.io/v1")
 API_VERSIONS = tuple(
@@ -131,7 +133,7 @@ def leaf(name: str, common_name: str | None, dns_names: list[str], usages: list[
 
 
 def test_the_adopter_render_has_unique_common_names_and_unique_serving_dns_names():
-    documents = render(CHART, "-f", str(ADOPTER_VALUES))
+    documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON))
     found = certificates(documents)
     serving = serving_leaves(documents)
     print(

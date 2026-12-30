@@ -63,12 +63,15 @@ spec:
         - podSelector:
             matchLabels:
               app: gateway
+        {{- /* `rank` AND `embed` ONLY WHEN THE PARENT SAYS THEY EXIST (yaadgaar 1433),
+        the same toggles that issue their client leaves. */}}
+        {{- range $caller := (list "rank" "embed") }}
+        {{- if include "platform.callers.on" (list $ $caller) }}
         - podSelector:
             matchLabels:
-              app: rank
-        - podSelector:
-            matchLabels:
-              app: embed
+              {{- dict "app" $caller | toYaml | nindent 14 }}
+        {{- end }}
+        {{- end }}
       ports:
         {{- if $valkeyTLS.plaintext }}
         - protocol: TCP

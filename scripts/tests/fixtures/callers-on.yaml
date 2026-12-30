@@ -1,0 +1,7 @@
+# Turns the opt-in Valkey callers on (yaadgaar 1433), so a test of the WHOLE leaf set sees every rung.
+valkey:
+  callers:
+    rank:
+      create: true
+    embed:
+      create: true

@@ -96,7 +96,9 @@ EXPECTED_DECLARED_CONDITIONS = {
 }
 
 # The clients each policy admits, by value, because they belong to other charts.
-EXPECTED_VALKEY_CLIENTS = ["embed", "gateway", "rank"]
+EXPECTED_VALKEY_CLIENTS = ["gateway"]
+# With the opt-in callers on (`valkey.callers.{rank,embed}.create`, yaadgaar 1433).
+EXPECTED_VALKEY_CLIENTS_WITH_CALLERS = ["embed", "gateway", "rank"]
 # `audit` answers iam's relay on the broker (audit AU3, ADR-1697).
 EXPECTED_NATS_CLIENTS = ["audit", "gateway", "iam"]
 
@@ -1114,6 +1116,14 @@ def test_the_valkey_policy_selects_the_pods_this_chart_renders():
         f"valkey-ingress admits {client_names(policy)}; the consumers are "
         f"{EXPECTED_VALKEY_CLIENTS} and a client added here is a client somebody "
         f"decided to admit"
+    )
+    with_callers = by_name(
+        adopter_render(CHART, "-f", str(REPO / "scripts" / "tests" / "fixtures" / "callers-on.yaml")),
+        "NetworkPolicy",
+        "valkey-ingress",
+    )
+    assert client_names(with_callers) == EXPECTED_VALKEY_CLIENTS_WITH_CALLERS, client_names(
+        with_callers
     )
 
 

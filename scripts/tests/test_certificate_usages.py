@@ -67,6 +67,8 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 CHART = REPO / "chart"
 ADOPTER_VALUES = REPO / "example" / "values.yaml"
+# The opt-in Valkey callers ON (yaadgaar 1433): these gates read the whole leaf set.
+CALLERS_ON = REPO / "scripts" / "tests" / "fixtures" / "callers-on.yaml"
 
 # Same set `test_ladder.py` and this chart's own render checks require — a bare
 # `helm template` never populates a CRD-backed group in `.Capabilities.APIVersions`,
@@ -180,7 +182,7 @@ def test_the_adopter_render_examines_the_measured_count_and_the_wall_holds():
     prints for its own walk, so a reader of `-s` output sees the same two numbers
     the hook would have reported had it been able to read this chart at all.
     """
-    documents = render(CHART, "-f", str(ADOPTER_VALUES))
+    documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON))
     found = certificates(documents)
     leaves = [
         document for document in found if not (document.get("spec") or {}).get("isCA")
@@ -221,7 +223,7 @@ def test_disabling_the_internal_leaves_reddens_the_certificate_floor(tmp_path):
     disabled = values_file(
         tmp_path, "certificates-off.yaml", "certificates:\n  create: false\n"
     )
-    documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(disabled))
+    documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(disabled))
     found = certificates(documents)
     leaves = [
         document for document in found if not (document.get("spec") or {}).get("isCA")
@@ -317,7 +319,7 @@ def test_an_adopter_leaf_that_does_not_name_one_direction_is_refused(tmp_path, u
         "leaf.yaml",
         f"certificates:\n  leaves:\n    iam-tls:\n      usages: {usages}\n",
     )
-    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(override))
+    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(override))
     assert result.returncode != 0, f"rendered instead of refusing: {result.stdout[:400]}"
     assert USAGES_REFUSAL in result.stderr, result.stderr
     assert "`certificates.leaves.iam-tls.usages`" in result.stderr, result.stderr
@@ -366,7 +368,7 @@ def test_a_usages_element_outside_the_enum_is_refused(tmp_path, usages, named):
         "element.yaml",
         f"certificates:\n  leaves:\n    iam-tls:\n      usages: {usages}\n",
     )
-    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(override))
+    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(override))
     assert result.returncode != 0, f"rendered instead of refusing: {result.stdout[:400]}"
     assert USAGES_REFUSAL in result.stderr, result.stderr
     assert "`certificates.leaves.iam-tls.usages`" in result.stderr, result.stderr
@@ -380,7 +382,7 @@ def test_an_adopter_leaf_without_a_usages_key_is_refused(tmp_path):
         "new-leaf.yaml",
         "certificates:\n  leaves:\n    extra-tls:\n      commonName: extra\n      renewBefore: 900h\n",
     )
-    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(override))
+    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(override))
     assert result.returncode != 0, f"rendered instead of refusing: {result.stdout[:400]}"
     assert "`certificates.leaves.extra-tls.usages`" in result.stderr, result.stderr
 
@@ -393,7 +395,7 @@ def test_every_offending_leaf_is_named_in_one_refusal(tmp_path):
         "    iam-tls:\n      usages: [digital signature]\n"
         "    gateway-client-tls:\n      usages: [client auth, server auth]\n",
     )
-    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(override))
+    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(override))
     assert result.returncode != 0, result.stdout[:400]
     for leaf in ("iam-tls", "gateway-client-tls"):
         assert f"`certificates.leaves.{leaf}.usages`" in result.stderr, result.stderr
@@ -406,7 +408,7 @@ def test_an_adopter_leaf_naming_exactly_one_direction_renders(tmp_path, usages):
         "one.yaml",
         f"certificates:\n  leaves:\n    iam-tls:\n      usages: {usages}\n",
     )
-    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(override))
+    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(override))
     assert result.returncode == 0, result.stderr
 
 
@@ -435,7 +437,7 @@ def test_the_usages_check_stands_down_while_certificates_create_is_false(tmp_pat
         "off.yaml",
         "certificates:\n  create: false\n  leaves:\n    iam-tls:\n      usages: [digital signature]\n",
     )
-    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(override))
+    result = helm_render_result("-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(override))
     assert result.returncode == 0, result.stderr
 
 
@@ -473,13 +475,13 @@ def test_the_ca_root_naming_a_direction_is_refused_and_named(tmp_path):
     with that one `usages` changed after the fact.
     """
     chart = chart_with_the_ca_root_naming_server_auth(tmp_path)
-    result = helm("template", "platform", str(chart), *API_VERSIONS, "-f", str(ADOPTER_VALUES))
+    result = helm("template", "platform", str(chart), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON))
     assert result.returncode != 0, result.stdout[:400]
     assert "`yadgar-internal-ca` from `templates/internal-ca.yaml` is the internal CA and names a direction" in (
         result.stderr
     ), result.stderr
 
-    documents = render(CHART, "-f", str(ADOPTER_VALUES))
+    documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON))
     for document in certificates(documents):
         if document["metadata"]["name"] == CA_NAME:
             document["spec"]["usages"] = [*document["spec"]["usages"], SERVER]
@@ -551,7 +553,7 @@ def security_field_failures(documents: list[dict]) -> list[str]:
 
 
 def test_every_certificate_carries_the_security_fields_the_estate_relies_on():
-    documents = render(CHART, "-f", str(ADOPTER_VALUES))
+    documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON))
     leaves = [d for d in certificates(documents) if d["metadata"]["name"] not in (CA_NAME, EDGE_NAME)]
     assert len(leaves) >= LEAF_FLOOR - 1, len(leaves)
     failures = security_field_failures(documents)
@@ -576,7 +578,7 @@ def test_every_certificate_carries_the_security_fields_the_estate_relies_on():
 )
 def test_a_changed_security_field_reddens_the_gate(tmp_path, override, named):
     path = values_file(tmp_path, "changed.yaml", override)
-    documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(path))
+    documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(path))
     message = "\n".join(security_field_failures(documents))
     assert named in message, message
 
@@ -799,7 +801,7 @@ def refused_render(chart: Path, *needles: str, values: Path = ESTATE_VALUES) -> 
     return result.stderr
 
 
-LEAF_TAIL = '    group: cert-manager.io\n{{- end }}\n{{- end }}\n{{- end }}\n{{- include "platform.certificates.leaves" . }}\n'
+LEAF_TAIL = '    group: cert-manager.io\n{{- end }}\n{{- end }}\n{{- end }}\n{{- end }}\n{{- include "platform.certificates.leaves" . }}\n'
 
 
 @pytest.mark.parametrize(

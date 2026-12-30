@@ -32,7 +32,11 @@ also refuses a control character in every one of these values outright.
 {{- define "platform.certificates.leaves" }}
 {{- if .Values.certificates.create }}
 {{- $certificates := .Values.certificates }}
+{{- /* THE OPT-IN CALLER LEAVES (yaadgaar 1433): `rank-client-tls` and `embed-client-tls`
+render only when `valkey.callers.<name>.create` is true; see `_callers.tpl`. */}}
+{{- $gated := include "platform.callers.leaves" . | fromYaml }}
 {{- range $name, $leaf := $certificates.leaves }}
+{{- if or (not (hasKey $gated $name)) (include "platform.callers.on" (list $ (get $gated $name))) }}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -72,6 +76,7 @@ spec:
     {{- dict "name" $certificates.issuerRef.name | toYaml | nindent 4 }}
     {{- dict "kind" $certificates.issuerRef.kind | toYaml | nindent 4 }}
     group: cert-manager.io
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
