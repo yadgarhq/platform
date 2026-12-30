@@ -150,7 +150,9 @@ ADOPTER_VALUES = REPO / "example" / "values.yaml"
 # own), moving it to 28. Yaadgaar 553 added one (a broker object or container
 # merge outside its allowlist), moving it to 29. Yaadgaar 1131 added one CAPABILITY
 # check (`postgresql.cnpg.io/v1` behind `preflight.probes.cnpg`), moving it to 30.
-EXPECTED_RENDER_CHECKS = 30
+# Yaadgaar 1433 added one values check (a `valkey.callers.<name>.create` that is not a
+# bool), moving it to 31.
+EXPECTED_RENDER_CHECKS = 31
 # The denominator of the `--api-versions` construction, which exercises the
 # capability checks and only those. `EXPECTED_CHECKS` below names them.
 EXPECTED_CAPABILITY_CHECKS = 3
@@ -217,7 +219,7 @@ EXPECTED_CAPABILITY_CHECKS = 3
 # `scripts/tests/test_operators_shape.py` owns what eight of them DO, and this
 # number is only the count, which is what a deletion moves. Each has a pair of
 # BARE renders.
-EXPECTED_VALUES_CHECKS = 27
+EXPECTED_VALUES_CHECKS = 28
 EXPECTED_CHECKS = {
     "cert-manager.io/v1": "cert-manager",
     # ENVOY GATEWAY'S OWN GROUP, AND NOT THE GATEWAY API'S. The same cluster serves

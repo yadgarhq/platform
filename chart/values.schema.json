@@ -135,6 +135,23 @@
         "maxmemory": {},
         "maxmemoryPolicy": {},
         "resources": {},
+        "callers": {
+          "properties": {
+            "rank": {
+              "properties": {
+                "create": {}
+              },
+              "additionalProperties": false
+            },
+            "embed": {
+              "properties": {
+                "create": {}
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
         "tls": {
           "properties": {
             "enabled": {},

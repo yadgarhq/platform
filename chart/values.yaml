@@ -312,6 +312,7 @@ certificates:
       commonName: heat-caller
       usages: [client auth, digital signature]
       renewBefore: 906h
+    # OPT-IN (yaadgaar 1433): THESE TWO RENDER ONLY UNDER `valkey.callers.<name>.create`.
     # `rank`'S AND `embed`'S CALLING LEAVES (cache CP3, yaadgaar #1400, #1402):
     # each presented to Valkey, which is TLS-only with `clientAuth` required. The
     # common name is the caller's identity, one leaf per consumer. 912h and 918h
@@ -647,6 +648,19 @@ valkey:
   # value of `tls`, because the readiness and liveness probes read the socket
   # regardless of posture (measured against `valkey/valkey:9.1.1`: a TCP-only
   # probe and a socket probe answer identically once `requirepass` is set).
+
+  # ── THE OPT-IN CALLERS (cache CP3, yaadgaar 1433) ────────────────────────────
+  # `rank` and `embed` dial this cache with their own client leaf, and
+  # `valkey-ingress` admits their pods. Both are OFF here: no rank or embed
+  # workload renders in every parent chart version, and a client leaf nobody
+  # mounts fails the parent's gate over it. The parent sets
+  # `valkey.callers.<name>.create: true` in the same change that wires that
+  # caller's cache. A bool, unquoted: `render-checks.yaml` refuses any other type.
+  callers:
+    rank:
+      create: false
+    embed:
+      create: false
 
   resources:
     requests:

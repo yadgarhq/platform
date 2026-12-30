@@ -60,6 +60,8 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 CHART = REPO / "chart"
 ADOPTER_VALUES = REPO / "example" / "values.yaml"
+# The opt-in Valkey callers ON (yaadgaar 1433): these gates read the whole leaf set.
+CALLERS_ON = REPO / "scripts" / "tests" / "fixtures" / "callers-on.yaml"
 
 # ── EVERY GROUP THE CHART'S RENDER CHECKS ASK FOR ────────────────────────────
 # ONE ENTRY PER CHECK THE CHART DECLARES, AND A LITERAL RATHER THAN A LIST READ
@@ -327,7 +329,7 @@ def test_turning_the_leaves_on_reddens_the_defaults_zero(tmp_path):
 
 def test_the_adopter_render_carries_the_whole_ladder():
     """Fifteen Certificate objects; fourteen of them on distinct rungs."""
-    documents = render(CHART, "-f", str(ADOPTER_VALUES))
+    documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON))
     assert (
         ladder_failures(documents, CERTIFICATES_WITH_THE_EDGE_LEAF, LADDER) == []
     ), ladder_failures(documents, CERTIFICATES_WITH_THE_EDGE_LEAF, LADDER)
@@ -339,10 +341,10 @@ def test_two_leaves_on_one_rung_are_refused(tmp_path):
     A duplicate moves the SIZE of the set — fourteen values become thirteen — which is why
     the expectation is stated as a set rather than as a count of leaves.
     """
-    assert_the_collision_has_something_to_collide_with(render(CHART, "-f", str(ADOPTER_VALUES)))
+    assert_the_collision_has_something_to_collide_with(render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON)))
     collision = values_file(tmp_path, "collision.yaml", COLLISION)
     failures = ladder_failures(
-        render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(collision)),
+        render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(collision)),
         CERTIFICATES_WITH_THE_EDGE_LEAF,
         LADDER,
     )
@@ -355,7 +357,7 @@ def test_two_leaves_on_one_rung_are_refused(tmp_path):
 def test_renaming_the_leaves_key_is_refused(tmp_path):
     """R2's second red case: the range walks nothing and the count catches it."""
     failures = ladder_failures(
-        render(chart_with_the_leaves_key_renamed(tmp_path), "-f", str(ADOPTER_VALUES)),
+        render(chart_with_the_leaves_key_renamed(tmp_path), "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON)),
         CERTIFICATES_WITH_THE_EDGE_LEAF,
         LADDER,
     )
@@ -377,7 +379,7 @@ def without_the_edge_leaf(destination: Path) -> Path:
 
 def test_the_render_without_the_edge_leaf_carries_the_rest_of_the_ladder(tmp_path):
     documents = render(
-        CHART, "-f", str(ADOPTER_VALUES), "-f", str(without_the_edge_leaf(tmp_path))
+        CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(without_the_edge_leaf(tmp_path))
     )
     failures = ladder_failures(
         documents, CERTIFICATES_WITHOUT_THE_EDGE_LEAF, LADDER_WITHOUT_THE_EDGE_LEAF
@@ -388,7 +390,7 @@ def test_the_render_without_the_edge_leaf_carries_the_rest_of_the_ladder(tmp_pat
 def test_two_leaves_on_one_rung_are_refused_without_the_edge_leaf(tmp_path):
     """The duplicate case carries over unchanged, against the smaller set."""
     assert_the_collision_has_something_to_collide_with(
-        render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(without_the_edge_leaf(tmp_path)))
+        render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(without_the_edge_leaf(tmp_path)))
     )
     collision = values_file(tmp_path, "collision.yaml", COLLISION)
     failures = ladder_failures(
@@ -396,6 +398,8 @@ def test_two_leaves_on_one_rung_are_refused_without_the_edge_leaf(tmp_path):
             CHART,
             "-f",
             str(ADOPTER_VALUES),
+            "-f",
+            str(CALLERS_ON),
             "-f",
             str(without_the_edge_leaf(tmp_path)),
             "-f",
@@ -418,7 +422,7 @@ def test_renaming_the_leaves_key_without_the_edge_leaf_leaves_the_ca_root_alone(
     """
     chart = chart_with_the_leaves_key_renamed(tmp_path)
     failures = ladder_failures(
-        render(chart, "-f", str(ADOPTER_VALUES), "-f", str(without_the_edge_leaf(tmp_path))),
+        render(chart, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON), "-f", str(without_the_edge_leaf(tmp_path))),
         CERTIFICATES_WITHOUT_THE_EDGE_LEAF,
         LADDER_WITHOUT_THE_EDGE_LEAF,
     )

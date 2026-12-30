@@ -1827,6 +1827,25 @@ unix socket aside.
 {{- end }}{{/* end of the valkey contract arms */}}
 
 {{/*
+THE OPT-IN CALLER TOGGLES ARE BOOLS (yaadgaar 1433). `valkey.callers.<name>.create`
+switches a client leaf and a NetworkPolicy peer. A quoted `"false"` is truthy to a
+template, so a non-bool is refused rather than read. `null` deletes the key and
+falls back to the false default, so it needs no arm.
+*/}}
+{{- if kindIs "map" .Values.valkey }}
+{{- with index .Values.valkey "callers" }}
+{{- if kindIs "map" . }}
+{{- range $caller := (list "rank" "embed") }}
+{{- $block := index $.Values.valkey.callers $caller }}
+{{- if and (kindIs "map" $block) (hasKey $block "create") (not (kindIs "bool" (index $block "create"))) }}
+{{- fail (printf "platform: valkey.callers.%s.create is a %s rather than true or false, so this chart cannot read it as a toggle. It switches the %s-client-tls leaf and the valkey-ingress peer for app: %s. Write true or false, unquoted." $caller (kindOf (index $block "create")) $caller $caller) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
 EVERY INTERNAL LEAF NAMES EXACTLY ONE DIRECTION (yaadgaar 279, ADR-0852).
 
 `templates/certificates.yaml` renders each `certificates.leaves.<name>.usages`
@@ -2201,6 +2220,13 @@ toggle is off.
 {{- $caAllowed := 0 }}
 {{- $leafCount := 0 }}
 {{- if and .Values.certificates.create (kindIs "map" .Values.certificates.leaves) }}{{ $leafCount = len .Values.certificates.leaves }}{{ end }}
+{{- /* THE OPT-IN CALLER LEAVES (yaadgaar 1433) count only while their toggle is on. */}}
+{{- if and .Values.certificates.create (kindIs "map" .Values.certificates.leaves) }}
+{{- $gatedLeaves := include "platform.callers.leaves" $ | fromYaml }}
+{{- range $leafName, $callerName := $gatedLeaves }}
+{{- if and (hasKey $.Values.certificates.leaves $leafName) (not (include "platform.callers.on" (list $ $callerName))) }}{{ $leafCount = sub $leafCount 1 }}{{ end }}
+{{- end }}
+{{- end }}
 {{- range $source := list
       (list "templates/internal-ca.yaml" "platform.certificates.internal-ca" (ternary 3 0 (not (not .Values.internalCA.create))) (list "Issuer" "Certificate"))
       (list "templates/certificates.yaml" "platform.certificates.leaves" $leafCount (list "Certificate"))
