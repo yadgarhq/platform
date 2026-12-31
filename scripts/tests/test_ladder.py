@@ -18,8 +18,8 @@ THE NUMBER IS PER RENDER, NOT ONE NUMBER FOR ALL OF THEM. Three renders, three
 pairs of numbers:
 
   R1  the chart's own defaults          0 Certificates
-  R2  `example/values.yaml`            15 Certificates, 14 ladder values
-  R3  R2 with `edgeTLS.create` false   14 Certificates, 13 ladder values
+  R2  `example/values.yaml` plus the callers-on file   35 Certificates, 34 ladder values
+  R3  R2 with `edgeTLS.create` false                   34 Certificates, 33 ladder values
 
 A single expected number across all three would be vacuous at the defaults, where
 every `create` toggle is false and nothing renders. R1's zero is asserted as an
@@ -27,11 +27,11 @@ EQUALITY against zero and carries its own red case, because a pass that expects
 zero and would also report a pass on one is not a gate.
 
 THE LADDER SET IS SCOPED TO THE CERTIFICATES THAT ARE NOT `isCA`, and that is the
-difference between 15 objects and 14 values rather than an omission. The CA root
+difference between 35 objects and 34 values rather than an omission. The CA root
 carries a `renewBefore` of its own — one year against a ten-year duration — and it
 is not a rung: nothing mounts it as a serving or client credential, and its renewal
-re-signs with the same key rather than restarting a service. Fifteen objects
-contributing fourteen rungs is exactly one object contributing none, and that object
+re-signs with the same key rather than restarting a service. Thirty-five objects
+contributing thirty-four rungs is exactly one object contributing none, and that object
 is the CA root.
 
 EVERY RENDER HERE PASSES `--api-versions cert-manager.io/v1`. `helm template` does
@@ -91,14 +91,14 @@ API_VERSIONS = tuple(
 # R1 — the chart's own `values.yaml`, every `create` toggle false.
 CERTIFICATES_AT_THE_DEFAULTS = 0
 
-# R2 — `example/values.yaml`: the thirty-one internal leaves, the CA root, the edge leaf.
+# R2 — `example/values.yaml` plus the callers-on file: the thirty-three internal leaves, the CA root, the edge leaf.
 CERTIFICATES_WITH_THE_EDGE_LEAF = 35
 
 # R3 — R2 with `edgeTLS.create` false: the same, less the edge leaf.
 CERTIFICATES_WITHOUT_THE_EDGE_LEAF = 34
 
 # THE LADDER ITSELF, as the set of values and not as a count of leaves. Stated this
-# way on purpose: "fourteen leaf values, pairwise distinct" leaves the literal fourteen
+# way on purpose: "thirty-four leaf values, pairwise distinct" leaves the literal thirty-four
 # unmoved when two leaves share one value, and a number a red case cannot move is
 # not an assertion. 720h is the EDGE leaf's rung, held out of the internal map and
 # part of the same ladder — a step is free only if neither uses it.
@@ -246,7 +246,7 @@ def chart_with_the_leaves_key_renamed(destination: Path) -> Path:
     """A copy of the chart whose values file no longer holds `certificates.leaves`.
 
     THE RED CASE THE WHOLE GATE EXISTS FOR. The range in
-    `templates/certificates.yaml` then walks nothing, the thirteen leaves vanish, and
+    `templates/certificates.yaml` then walks nothing, the internal leaves vanish, and
     "every `renewBefore` is distinct" becomes vacuously true over what is left. The
     CA root and the edge leaf still render, because each sits behind its own toggle
     and neither is reached by that range — which is what puts a number other than
@@ -291,7 +291,7 @@ COLLISION = "certificates:\n  leaves:\n    task-tls:\n      renewBefore: 726h\n"
 def assert_the_collision_has_something_to_collide_with(documents: list[dict]) -> None:
     """The duplicate red case's own tripwire, and the rename case's has a twin.
 
-    An override naming a leaf the chart no longer carries ADDS a fourteenth leaf
+    An override naming a leaf the chart no longer carries ADDS a thirty-fourth ladder value
     rather than moving an existing one onto an occupied rung. The set would then
     grow instead of shrinking, the red case would still fail the equality, and it
     would be failing for a reason that has nothing to do with a duplicate — the
@@ -328,7 +328,7 @@ def test_turning_the_leaves_on_reddens_the_defaults_zero(tmp_path):
 
 
 def test_the_adopter_render_carries_the_whole_ladder():
-    """Fifteen Certificate objects; fourteen of them on distinct rungs."""
+    """Thirty-five Certificate objects; thirty-four of them on distinct rungs."""
     documents = render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON))
     assert (
         ladder_failures(documents, CERTIFICATES_WITH_THE_EDGE_LEAF, LADDER) == []
@@ -338,7 +338,7 @@ def test_the_adopter_render_carries_the_whole_ladder():
 def test_two_leaves_on_one_rung_are_refused(tmp_path):
     """R2's first red case, and the failure has to name both leaves.
 
-    A duplicate moves the SIZE of the set — fourteen values become thirteen — which is why
+    A duplicate moves the SIZE of the set — thirty-four values become thirty-three — which is why
     the expectation is stated as a set rather than as a count of leaves.
     """
     assert_the_collision_has_something_to_collide_with(render(CHART, "-f", str(ADOPTER_VALUES), "-f", str(CALLERS_ON)))
@@ -362,7 +362,7 @@ def test_renaming_the_leaves_key_is_refused(tmp_path):
         LADDER,
     )
     message = "\n".join(failures)
-    assert failures, "the thirteen leaves vanished and the ladder gate passed"
+    assert failures, "the internal leaves vanished and the ladder gate passed"
     assert "expected 35 Certificate objects, found 2" in message
 
 
@@ -418,7 +418,7 @@ def test_renaming_the_leaves_key_without_the_edge_leaf_leaves_the_ca_root_alone(
     """The same rename, with ONE arithmetic difference the register names.
 
     `edgeTLS.create` is already false here, so the rename leaves the CA root
-    standing alone and the failure names fourteen and the one it found.
+    standing alone and the failure names thirty-four and the one it found.
     """
     chart = chart_with_the_leaves_key_renamed(tmp_path)
     failures = ladder_failures(
@@ -427,7 +427,7 @@ def test_renaming_the_leaves_key_without_the_edge_leaf_leaves_the_ca_root_alone(
         LADDER_WITHOUT_THE_EDGE_LEAF,
     )
     message = "\n".join(failures)
-    assert failures, "the thirteen leaves vanished and the ladder gate passed"
+    assert failures, "the internal leaves vanished and the ladder gate passed"
     assert "expected 34 Certificate objects, found 1" in message
 
 
