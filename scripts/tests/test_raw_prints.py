@@ -373,6 +373,54 @@ def test_the_measured_probes_are_refused(probe):
     assert ONE_LINE_REFUSAL in result.stderr, result.stderr
 
 
+# ── NO `squote`D VALUE CARRIES A SINGLE QUOTE (yaadgaar 1179) ─────────────────────
+#
+# Helm's `squote` wraps a value in `'...'` and does NOT escape an embedded `'`. A
+# value holding one ends the shell string early and the rest runs as script. The
+# one-line arm refuses control characters only, so the quote arm refuses `'` in
+# every value a template prints through `squote`, by name.
+QUOTE_REFUSAL = "platform: a value this chart prints inside single quotes carries a single quote"
+SQUOTED = [
+    "preflight.image",
+    "preflight.mariadb.unreachableWebhook", "preflight.mariadb.deniedBy",
+    "preflight.mariadb.validationMessage",
+    "preflight.cnpg.unreachableWebhook", "preflight.cnpg.deniedBy",
+    "preflight.cnpg.validationMessage",
+    "preflight.prometheus.address", "preflight.prometheus.readyMessage",
+    "preflight.envoyGateway.programmedMessage",
+]
+
+
+def override_for(path: str, value: str) -> str:
+    keys = path.split(".")
+    text = value
+    for key in reversed(keys):
+        text = "{%s: %s}" % (key, text)
+    return text
+
+
+def test_squoted_paths_are_every_squote_print_in_the_templates():
+    printed = set()
+    for template in TEMPLATES.glob("*.yaml"):
+        for match in re.finditer(r"\{\{-?\s*(\$\w+(?:\.\w+)+)\s*\|\s*squote", template.read_text()):
+            printed.add(match.group(1))
+    assert len(printed) == len(SQUOTED), (sorted(printed), SQUOTED)
+
+
+@pytest.mark.parametrize("path", SQUOTED)
+def test_a_squoted_value_with_a_single_quote_is_refused(tmp_path, path):
+    override = tmp_path / "override.yaml"
+    override.write_text(override_for(path, '"it\'s; echo pwned"') + "\n")
+    result = helm("template", "platform", str(CHART), *API_VERSIONS, "-f", str(ESTATE_VALUES), "-f", str(override))
+    assert result.returncode != 0, f"rendered instead of refusing: {result.stdout[:400]}"
+    assert QUOTE_REFUSAL in result.stderr and f"`{path}`" in result.stderr, result.stderr
+
+
+def test_the_shipped_defaults_carry_no_single_quote():
+    result = helm("template", "platform", str(CHART), *API_VERSIONS, "-f", str(ESTATE_VALUES))
+    assert result.returncode == 0, result.stderr
+
+
 # ── EVERY NUMBER A TEMPLATE PRINTS THROUGH `int` IS A WHOLE NUMBER IN ITS RANGE ──
 #
 # `| int` keeps a value one scalar, and it also turns a value that is not a number
