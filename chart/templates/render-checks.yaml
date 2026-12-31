@@ -2089,6 +2089,39 @@ break. `scripts/tests/test_raw_prints.py` holds the templates to this list. */ -
 {{- end }}{{/* end of the one-line values arm */}}
 
 {{/*
+NO VALUE PRINTED THROUGH `squote` CARRIES A SINGLE QUOTE (yaadgaar 1179).
+
+Helm's `squote` wraps a value in `'...'` and does NOT escape an embedded `'`, so a
+value holding one closes the shell string early and the rest of it runs as script
+inside the preflight Job. The one-line arm above refuses control characters only.
+This arm REFUSES the quote rather than escaping it: no shipped default or estate
+value holds one, a refusal names the key at render time, and an escape would be a
+second encoder to keep right. `scripts/tests/test_raw_prints.py` holds this list
+to every `squote` print in the templates.
+*/}}
+{{- $quotedPaths := list
+      "preflight.image"
+      "preflight.mariadb.unreachableWebhook" "preflight.mariadb.deniedBy"
+      "preflight.mariadb.validationMessage"
+      "preflight.cnpg.unreachableWebhook" "preflight.cnpg.deniedBy"
+      "preflight.cnpg.validationMessage"
+      "preflight.prometheus.address" "preflight.prometheus.readyMessage"
+      "preflight.envoyGateway.programmedMessage" }}
+{{- $quoteNames := list }}
+{{- range $path := $quotedPaths }}
+{{- $node := $.Values }}
+{{- range $key := splitList "." $path }}
+{{- if kindIs "map" $node }}{{ $node = index $node $key }}{{ else }}{{ $node = "" }}{{ end }}
+{{- end }}
+{{- if and (kindIs "string" $node) (contains "'" $node) }}
+{{- $quoteNames = append $quoteNames (printf "`%s` (%q)" $path $node) }}
+{{- end }}
+{{- end }}
+{{- if $quoteNames }}
+{{- fail (printf "platform: a value this chart prints inside single quotes carries a single quote: %s. Helm's squote does not escape it, so it would end the shell string early. Remove the quote from each." (join "; " $quoteNames)) }}
+{{- end }}
+
+{{/*
 EVERY NUMBER A TEMPLATE PRINTS THROUGH `int` IS A WHOLE NUMBER IN ITS RANGE
 (yaadgaar 541), in the idiom the module charts use (gateway#174, task#120).
 

@@ -1394,6 +1394,14 @@ preflight:
   #                                 do (yaadgaar 1131). An explicit `true` also
   #                                 turns on the render check on
   #                                 `postgresql.cnpg.io/v1`.
+  #                                 THAT CHECK REFUSES A FRESH INSTALL where
+  #                                 `operators.cloudnativePg.create` is also
+  #                                 true: the check asks whether the group is
+  #                                 registered at render time, and the operator
+  #                                 that registers it is not installed yet. The
+  #                                 probe only works once the operator is
+  #                                 already running, so turn `probes.cnpg` on in
+  #                                 a later release (yaadgaar 1179).
   #
   # THE TWO OVERRIDE DIRECTIONS ARE NOT SYMMETRIC. An explicit `false` is ALWAYS
   # honoured: losing a diagnostic is a choice an adopter is entitled to make, and

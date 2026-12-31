@@ -151,8 +151,9 @@ ADOPTER_VALUES = REPO / "example" / "values.yaml"
 # merge outside its allowlist), moving it to 29. Yaadgaar 1131 added one CAPABILITY
 # check (`postgresql.cnpg.io/v1` behind `preflight.probes.cnpg`), moving it to 30.
 # Yaadgaar 1433 added one values check (a `valkey.callers.<name>.create` that is not a
-# bool), moving it to 31.
-EXPECTED_RENDER_CHECKS = 31
+# bool), moving it to 31. Yaadgaar 1179 added one values check (a `'` in a value
+# printed through `squote`), moving it to 32.
+EXPECTED_RENDER_CHECKS = 32
 # The denominator of the `--api-versions` construction, which exercises the
 # capability checks and only those. `EXPECTED_CHECKS` below names them.
 EXPECTED_CAPABILITY_CHECKS = 3
@@ -219,7 +220,7 @@ EXPECTED_CAPABILITY_CHECKS = 3
 # `scripts/tests/test_operators_shape.py` owns what eight of them DO, and this
 # number is only the count, which is what a deletion moves. Each has a pair of
 # BARE renders.
-EXPECTED_VALUES_CHECKS = 28
+EXPECTED_VALUES_CHECKS = 29
 EXPECTED_CHECKS = {
     "cert-manager.io/v1": "cert-manager",
     # ENVOY GATEWAY'S OWN GROUP, AND NOT THE GATEWAY API'S. The same cluster serves
@@ -1426,6 +1427,21 @@ def test_the_cnpg_check_is_quiet_when_the_preflight_is_off():
         "--set", "preflight.probes.cnpg=true", "--set", "preflight.enabled=false",
     )
     assert green.returncode == 0, green.stderr
+
+
+def test_the_cnpg_probe_is_refused_on_a_fresh_install_that_also_creates_the_operator():
+    """`values.yaml` documents this refusal (yaadgaar 1179): the group is not
+    registered at render time, because the operator that registers it is this
+    release's own, so the probe check refuses."""
+    red = render(
+        CHART,
+        "--set", "operators.cloudnativePg.create=true",
+        "--set", "operators.create=false",
+        "--set", "preflight.probes.cnpg=true",
+    )
+    assert red.returncode != 0, "the cnpg probe rendered beside the operator's own install"
+    for named in ("postgresql.cnpg.io/v1", "CloudNativePG", "preflight.probes.cnpg"):
+        assert named in red.stderr, red.stderr
 
 
 def test_installing_the_operator_is_never_refused_by_the_cnpg_check():
