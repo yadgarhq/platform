@@ -885,8 +885,23 @@ upstream CHART's, which it reads by exact name, so they stay exact. Both lists a
 literals: `test_the_side_listener_list_matches_the_upstream_chart` gates the first
 against the vendored chart's `config:` keys, and
 `test_the_template_carries_both_listener_lists` pins both to the test's constants.
-The cluster route listener (6222) and the monitor are NOT here; route TLS is task
-1519's. */ -}}
+The cluster route listener (6222) and the monitor are NOT in these lists; the route
+listener is refused outright by the arm above (yaadgaar 667). */ -}}
+{{- /* THE ROUTE AND GATEWAY LISTENERS ARE REFUSED AT EVERY POSTURE (yaadgaar 667).
+`nats.config.cluster.enabled` renders the route listener (6222) and
+`nats.config.gateway.enabled` the gateway listener (7222) with no `authorization`
+block of their own at TLS off, available and required (measured on fc2989e).
+Route and gateway peers do not authenticate against the client `authorization.users`
+(leafnodes fall back to them; these two do not, measured on nats-server 2.14.6),
+and `nats-ingress` admits 6222. Clustering is deferred (yaadgaar 335), so both are
+refused until it is designed. LIFT THIS WHEN #335 DESIGNS CLUSTERING; its design
+owns route authorization and route TLS. `enabled` is read by truthiness, as the
+upstream chart reads it. */ -}}
+{{- range $listener := (list "cluster" "gateway") }}
+{{- if not (empty (dig "config" $listener "enabled" false $.Values.nats)) }}
+{{- $natsDisagree = append $natsDisagree (printf "`nats.config.%s.enabled` is true and no %s authorization exists: the %s listener (%s) takes no route-level authorization from this chart, and its peers do not authenticate against `nats.config.merge.authorization.users`. Clustering is deferred (yaadgaar 335), so this chart refuses it at every `nats.tls.clientAuth`. Turn it off" $listener $listener (ternary "route" "gateway" (eq $listener "cluster")) (ternary "6222" "7222" (eq $listener "cluster"))) }}
+{{- end }}
+{{- end }}
 {{- if eq $natsMode "required" }}
 {{- range $listener := (list "websocket" "mqtt" "leafnodes" "gateway") }}
 {{- if not (empty (dig "config" $listener "enabled" false $.Values.nats)) }}
