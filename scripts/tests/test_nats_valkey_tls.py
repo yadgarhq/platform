@@ -656,6 +656,49 @@ def test_the_side_listener_list_matches_the_upstream_chart():
     assert listeners == set(SIDE_LISTENERS), listeners
 
 
+# THE ROUTE AND GATEWAY LISTENERS ARE REFUSED AT EVERY POSTURE (yaadgaar 667).
+# MEASURED on platform fc2989e: `nats.config.cluster.enabled: true` rendered the
+# route listener (6222), and `nats.config.gateway.enabled: true` the gateway listener
+# (7222), with no `authorization` of their own at TLS off and available. Route and
+# gateway peers do not authenticate against the client `authorization.users`, and
+# `nats-ingress` admits 6222. Clustering is deferred (yaadgaar 335), so the check
+# refuses both until it is designed. LIFT THIS REFUSAL WHEN #335 DESIGNS CLUSTERING.
+ROUTE_LISTENERS = {"cluster": "6222", "gateway": "7222"}
+POSTURE_BODIES = {"off": {}, "available": NATS_TLS_ONLY, "required": NATS_VERIFIED}
+
+
+@pytest.mark.parametrize("posture", sorted(POSTURE_BODIES))
+@pytest.mark.parametrize("listener", sorted(ROUTE_LISTENERS))
+def test_the_route_and_gateway_listeners_are_refused_at_every_posture(tmp_path, listener, posture):
+    body = with_changes(POSTURE_BODIES[posture], (("nats", "config", listener, "enabled"), True))
+    stderr = contract_refused(tmp_path, body)
+    assert f"`nats.config.{listener}.enabled` is true and no {listener} authorization" in stderr, stderr
+    assert f"({ROUTE_LISTENERS[listener]})" in stderr, stderr
+    assert "yaadgaar 335" in stderr, stderr
+
+
+@pytest.mark.parametrize("value", ["yes", 1], ids=["string", "int"])
+@pytest.mark.parametrize("listener", sorted(ROUTE_LISTENERS))
+def test_a_truthy_non_bool_route_switch_is_refused(tmp_path, listener, value):
+    """The upstream chart reads `enabled` by truthiness, so the check does too."""
+    body = with_changes({}, (("nats", "config", listener, "enabled"), value))
+    stderr = contract_refused(tmp_path, body)
+    assert f"`nats.config.{listener}.enabled` is true and no {listener} authorization" in stderr, stderr
+
+
+@pytest.mark.parametrize("posture", sorted(POSTURE_BODIES))
+@pytest.mark.parametrize("listener", sorted(ROUTE_LISTENERS))
+def test_a_disabled_route_or_gateway_listener_renders(tmp_path, listener, posture):
+    body = with_changes(POSTURE_BODIES[posture], (("nats", "config", listener, "enabled"), False))
+    result = contract(tmp_path, body)
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_route_refusal_names_its_reason_in_the_template():
+    template = (CHART / "templates" / "render-checks.yaml").read_text()
+    assert '(list "cluster" "gateway")' in template
+
+
 @pytest.mark.parametrize("listener", SIDE_LISTENERS)
 def test_a_side_listener_under_required_client_auth_is_refused(tmp_path, listener):
     stderr = contract_refused(
@@ -687,9 +730,10 @@ def test_a_side_listener_block_in_the_top_level_merge_is_refused(tmp_path, liste
     assert f"`nats.config.merge.{listener}`" in stderr, stderr
 
 
-@pytest.mark.parametrize("listener", SIDE_LISTENERS)
+@pytest.mark.parametrize("listener", [l for l in SIDE_LISTENERS if l != "gateway"])
 def test_a_side_listener_renders_while_client_auth_is_off(tmp_path, listener):
-    """No posture is claimed at `off`, so the listener is the adopter's call."""
+    """No posture is claimed at `off`, so the listener is the adopter's call.
+    `gateway` is out of this row: yaadgaar 667 refuses it at every posture."""
     result = contract(
         tmp_path, with_changes(NATS_TLS_ONLY, (("nats", "config", listener, "enabled"), True))
     )
