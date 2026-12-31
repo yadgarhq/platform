@@ -47,9 +47,9 @@ internalCA:
     size: 256
     rotationPolicy: Never
 
-# ── THE THIRTY-ONE INTERNAL LEAVES, AND THE LADDER ACROSS THEM ──────────────
+# ── THE INTERNAL LEAVES, AND THE LADDER ACROSS THEM ─────────────────────────
 # READ THIS BEFORE ADDING OR MOVING A LEAF. The `renewBefore` values below are one
-# invariant, not thirty-one settings. They are distinct and six hours apart so that AT
+# invariant, not a set of independent settings. They are distinct and six hours apart so that AT
 # MOST ONE SERVICE RESTARTS PER RENEWAL INSTANT, and a leaf renews every
 # `duration - renewBefore`, so a distinct `renewBefore` is a distinct period as
 # well as a distinct instant and the separations grow rather than drifting back
@@ -64,7 +64,7 @@ internalCA:
 #
 # THE LEAVES ARE A MAP KEYED BY NAME, CARRYING THE `renewBefore` EXPLICITLY, and
 # no template derives one. A range over a list of modules that computed the step
-# from an index would render the same thirty-one objects today and destroy the invariant
+# from an index would render the same objects today and destroy the invariant
 # the moment the list was reordered — the value would follow the position instead
 # of the leaf. The template ranges over THIS map, and every rung is a line
 # somebody wrote down.

@@ -19,7 +19,7 @@ WHAT IS ASSERTED, AND AGAINST WHICH RENDER.
   * `certificates.create: false` over `example/values.yaml`: absent again, so
     the gate is shown to reach this leaf and not only the defaults.
 
-The counts the leaf moves (15 Certificate objects, 14 rungs) are asserted where
+The counts the leaf moves (the Certificate objects and the rungs) are asserted where
 the ladder and the usages wall already count: `test_ladder.py` and
 `test_certificate_usages.py`.
 
