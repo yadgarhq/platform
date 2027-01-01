@@ -1055,6 +1055,22 @@ cert-manager:
     # never heard of.
     enabled: true
 
+# ── ARGO CD'S redis-secret-init HOOK JOB: A POD-LEVEL SECURITY CONTEXT ──────
+# Upstream (argo-cd 8.6.1) ships `redisSecretInit.securityContext: {}`, so the
+# `helm.sh/hook` Job's pod has no pod-level security context, and the widened
+# trivy gate (yaadgaar 530) reports KSV-0118 HIGH on
+# `chart/charts/argo-cd/templates/redis-secret-init/job.yaml`. The container
+# already runs non-root with a read-only root filesystem, every capability
+# dropped and the RuntimeDefault seccomp profile; this states the two of those
+# that a pod-level context can, so the pod no longer relies on the container's
+# context alone. `scripts/tests/test_trivy_hook_findings.py` pins it.
+argo-cd:
+  redisSecretInit:
+    securityContext:
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+
 keda:
   crds:
     # `platform` WILL OWN THESE SIX (ADR-0787). Step 2 of

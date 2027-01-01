@@ -35,9 +35,9 @@ reads every one anyway:
     `condition: platform.enabled` (its dependency on this chart) resolves
     against a key the coalesced values tree carries; without it a closed root
     refuses the parent's own default render at `''` (measured, correction 10).
-  - `gateway-helm`, `argo-cd` — the two upstream sections `values.yaml` never
-    mentions at all (unlike the other five, which at least carry a
-    `crds`/`create` line of their own).
+  - `gateway-helm` — the one upstream section `values.yaml` never mentions at
+    all (unlike the others, which at least carry a `crds`/`create` or
+    `redisSecretInit` line of their own; `argo-cd` does since yaadgaar 530).
   - `operators.certManager.create`, `operators.keda.create`,
     `operators.mariadbOperator.create`, `operators.envoyGateway.create`,
     `operators.argoCd.create`, `operators.prometheus.create` — each read off
@@ -135,14 +135,14 @@ PARTLY_OPEN = {"nats": {"tls"}}
 
 # Leaves a template (or the parent's own condition resolution) reads that
 # `values.yaml` never states (§2 step 2's "read-but-undeclared keys"),
-# declared here as closed-block leaves. Two of these — `gateway-helm` and
-# `argo-cd` — are ALSO in OPEN: undeclared-in-`values.yaml` is an accounting
-# fact about where a path came from, open-vs-closed is a fact about its
-# shape, and the two upstream sections are both at once.
+# declared here as closed-block leaves. One of these — `gateway-helm` — is ALSO
+# in OPEN: undeclared-in-`values.yaml` is an accounting fact about where a path
+# came from, open-vs-closed is a fact about its shape, and the upstream section
+# is both at once. (`argo-cd` left this list when `values.yaml` began stating
+# `argo-cd.redisSecretInit.securityContext`, yaadgaar 530.)
 EXTRAS = (
     "enabled",
     "gateway-helm",
-    "argo-cd",
     # Each `operators.<op>` CONTAINER is itself undeclared in `values.yaml`
     # (which states only `operators.create`), so the block and its one leaf
     # are BOTH new paths this schema adds.
@@ -358,9 +358,9 @@ def extras_found(schema: dict, values: dict) -> set[str]:
     every other `OPEN` path (`nats`, `cert-manager`, `keda`, `mariadb-
     operator`, `prometheus`, `gatewayListener.envoyProxy.pod.nodeSelector`,
     `valkey.resources`) IS a key `values.yaml` states, so `values_paths`
-    already carries it. `gateway-helm` and `argo-cd` are NOT stated either,
-    which is exactly why both are in `EXTRAS` too, open-shaped extras rather
-    than closed ones.
+    already carries it. `gateway-helm` is NOT stated either,
+    which is exactly why it is in `EXTRAS` too, an open-shaped extra rather
+    than a closed one.
     """
     stated = values_paths(values, open_paths=OPEN + tuple(PARTLY_OPEN) + KEYED_MAPS)
     return schema_paths(schema) - stated - {"global"} - set(RETAINED)

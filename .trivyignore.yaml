@@ -379,3 +379,26 @@ misconfigurations:
       its two webhook configurations at start-up. Not an estate-authored
       template (ADR-0847; upstream glob per plan D-A1).
     expired_at: 2027-03-24
+
+  # ── ENVOY GATEWAY certgen HOOK RBAC (yaadgaar 530) ───────────────────────
+  # The trivy gate scans `helm.sh/hook` objects of vendored subcharts too
+  # (yaadgarhq/actions, yaadgaar 530). Measured 2027-01-01 with
+  # `scripts/trivy_gate.py` from actions#297 (4436d3a), an empty
+  # `TRIVY_CACHE_DIR` and trivy 0.77.0 (the pinned 0.74.0 was not on the
+  # host): with this entry absent, this finding and the Argo CD KSV-0118 one
+  # are the only two new findings. The Argo CD one is closed by a value in
+  # `chart/values.yaml`; this one has no value that narrows it.
+  - id: KSV-0114
+    paths:
+      - "chart/charts/gateway-helm/templates/certgen-rbac.yaml"
+    statement: >-
+      Upstream Envoy Gateway (chart v1.9.1) grants the `helm.sh/hook`
+      ClusterRole `gateway-helm-certgen:<namespace>` get/list/watch on
+      `mutatingwebhookconfigurations` and update/patch on them for ONE name,
+      `envoy-gateway-topology-injector.<namespace>` (`resourceNames`), which
+      the certgen Job uses to write the CA bundle into the topology injector's
+      webhook. No chart value narrows it: `certgen.rbac` takes labels and
+      annotations only, and `topologyInjector.enabled: false` removes the
+      injector feature rather than a permission. Not an estate-authored
+      template (ADR-0847; upstream glob per plan D-A1).
+    expired_at: 2027-04-01
