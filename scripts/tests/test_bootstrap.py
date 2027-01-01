@@ -190,7 +190,8 @@ IAM_KEYS_TOGGLE = "bootstrap.iamKeys.create"
 IAM_KEYS_ON = ("--set", f"{IAM_KEYS_TOGGLE}=true")
 
 # WHAT `make secrets` MINTS INTO `iam-keys`, AND IT IS THE WHOLE COMPARISON. This
-# organisation creates the Secret by hand in `yadgarhq/deploy`'s `Makefile`, with
+# organisation creates the Secret by hand in `yadgarhq/argocd`'s `Makefile`
+# (`yadgarhq/deploy`'s until its retirement, ADR-0803), with
 # `--from-file=encryption.key=` and `--from-file=blind-index.key=` and nothing
 # else. A Job-minted `iam-keys` that carried a different key set would hand `iam` a
 # mount the hand-minted path never produces, so a cluster bootstrapped by the chart
@@ -1750,7 +1751,7 @@ def iam_key_set_failures(documents: list[dict]) -> list[str]:
 
     THE ONE PROPERTY THAT SPANS TWO WAYS OF CREATING THE SAME SECRET. `iam-keys`
     can arrive two ways on this estate: by this Job, or by `make secrets` in
-    `yadgarhq/deploy`, which runs `kubectl create secret generic iam-keys` with
+    `yadgarhq/argocd` (`yadgarhq/deploy` before its retirement), which runs `kubectl create secret generic iam-keys` with
     `--from-file=encryption.key=` and `--from-file=blind-index.key=`. `iam` reads
     the mount and nothing tells it which path produced it. So a Job that minted a
     different key set would give a cluster bootstrapped by the chart a mount the

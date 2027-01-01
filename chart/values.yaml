@@ -672,7 +672,7 @@ valkey:
 # ── THE BROKER, WHICH THIS CHART DEPENDS ON RATHER THAN OWNS ────────────────
 # THE ESTATE'S FIRST NON-YADGARHQ CHART DEPENDENCY. `Chart.yaml` declares `nats`
 # from `https://nats-io.github.io/k8s/helm/charts` at 2.14.6 — the version
-# `yadgarhq/deploy` runs today — behind `condition: nats.create`, so this key is
+# `yadgarhq/deploy` ran before its retirement (ADR-0803) — behind `condition: nats.create`, so this key is
 # read by helm itself and not by any template here. Without the condition a
 # declared dependency renders UNCONDITIONALLY, and the parent's default render
 # would grow by the whole NATS release on every install for every adopter.
@@ -1125,8 +1125,9 @@ cloudnative-pg:
 # SERVER ONLY, AND NO VOLUME. This server exists to drive an autoscaler, so a
 # 24h window in an `emptyDir` is enough, and a PersistentVolumeClaim would leave
 # the pod Pending on any cluster with no default StorageClass. The shape follows
-# `yadgarhq/deploy`'s own `infra/prometheus.yaml` at the same chart version, minus
-# its volume and its alerting rules. The chart's own `kubernetes-pods` scrape job
+# `yadgarhq/deploy`'s own `infra/prometheus.yaml` as it stood at the same chart
+# version (that Application is now `yadgarhq/argocd`'s `applications/prometheus.yaml`,
+# sourced from this chart), minus its volume and its alerting rules. The chart's own `kubernetes-pods` scrape job
 # does the annotation-based discovery the modules rely on; no scrape config is
 # added.
 #
@@ -1210,7 +1211,8 @@ bootstrap:
   #
   # IT DEFAULTS FALSE BECAUSE THE DEFAULT IS THE ANSWER FOR AN ESTATE THAT ALREADY
   # HAS THESE KEYS. This organisation mints them by hand, out of 1Password, in
-  # `yadgarhq/deploy`'s `make secrets`, and a Job that minted a second pair beside
+  # `make secrets` in `yadgarhq/argocd`'s `Makefile` (`yadgarhq/deploy`'s until its
+  # retirement, ADR-0803), and a Job that minted a second pair beside
   # them would be the hazard rather than the convenience. An adopter installing
   # against an EMPTY database has no such pair and nothing to transcribe, which is
   # the case this toggle exists for.

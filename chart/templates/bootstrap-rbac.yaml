@@ -1,7 +1,7 @@
 {{/*
 THE ONE IDENTITY BOTH BOOTSTRAP JOBS RUN AS, AND THE SMALLEST PERMISSION THAT CAN
-DO THE JOB. Moved from `yadgarhq/deploy`'s `infra/bootstrap/rbac.yaml`, whose
-header argues every line of it.
+DO THE JOB. Moved from `yadgarhq/deploy`'s `infra/bootstrap/rbac.yaml` (a retired
+repository), whose header argued every line of it.
 
 `create` AND NOTHING ELSE. Not `get`, not `list`, not `update`, not `patch`, not
 `delete`. ADR-0750's property 4 said `get` and `create`; ADR-0753 NARROWED it to

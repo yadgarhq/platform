@@ -1858,9 +1858,9 @@ def test_the_groups_this_file_names_are_the_groups_the_chart_declares():
 
 
 # ── THE EDGE DATA PLANE'S SCHEDULING AND SERVICE SHAPE (ADR-0809) ────────────
-# THE FOUR EDGE OBJECTS `yadgarhq/deploy` STILL OWNS, COPIED VERBATIM from its
+# THE FOUR EDGE OBJECTS `yadgarhq/deploy` OWNED, COPIED VERBATIM from its
 # `infra/tls/` at c1a0d30a96c8444a96758bd31825c6dd5121f00a (deploy#68). ADR-0809
-# lets that organisation retire its copies only once THIS chart, given its values,
+# let that organisation retire its copies only once THIS chart, given its values,
 # renders each of the four FIELD-EQUAL to them — so the fixtures are deploy's own
 # files, not a restatement of what this chart happens to render.
 DEPLOY_EDGE = Path(__file__).resolve().parent / "fixtures" / "deploy-edge"

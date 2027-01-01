@@ -15,8 +15,8 @@ sources:
 
 # THE ESTATE'S FIRST NON-YADGARHQ CHART DEPENDENCY. The broker is ADOPTED as the
 # upstream chart rather than forked or copied into templates here: `yadgarhq/deploy`
-# already runs exactly this chart at exactly this version, through an Argo
-# Application whose `source` is this repository, and re-typing its StatefulSet into
+# ran exactly this chart at exactly this version before its retirement (ADR-0803),
+# through an Argo Application whose `source` was this repository, and re-typing its StatefulSet into
 # this chart would be a fork nobody signed up to maintain. This chart renders the
 # `nats-ingress` NetworkPolicy itself, because that is this estate's object and not
 # the upstream chart's.
