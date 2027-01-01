@@ -60,7 +60,7 @@ internalCA:
 # 720h IS DELIBERATELY ABSENT FROM THIS MAP. It belongs to the EDGE leaf under
 # `edgeTLS` below, which a different authority issues and a different toggle
 # renders. The ladder is shared across both: a step is free only if NEITHER uses
-# it. THE NEXT FREE STEP IS 924h, then 930h. Never a value already in use.
+# it. THE NEXT FREE STEP IS 954h, then 960h. Never a value already in use.
 #
 # THE LEAVES ARE A MAP KEYED BY NAME, CARRYING THE `renewBefore` EXPLICITLY, and
 # no template derives one. A range over a list of modules that computed the step
@@ -236,6 +236,29 @@ certificates:
       clusterLocalNames: true
       usages: [server auth, digital signature]
       renewBefore: 900h
+    # THE QUEUE AND WRITE MODULES' SERVING LEAVES (queue P7 of yadgarhq/docs
+    # `plans/the-queue-module.md`, yaadgaar #855). `queue-db-tls` is mounted by
+    # `queue-db` and its `ca.crt` verifies `queue-db` for `queue`
+    # (`queueDb.tls.caSecret`); `queue-tls` is mounted by `queue` and its
+    # `ca.crt` verifies `queue` for `write` and `memory` (`queue.tls.caSecret`);
+    # `write-tls` is mounted by `write`, which serves gRPC health only. 924h,
+    # 930h and 942h were the next free steps when they were added, with 936h
+    # and 948h for the two client leaves below.
+    queue-db-tls:
+      commonName: queue-db
+      clusterLocalNames: true
+      usages: [server auth, digital signature]
+      renewBefore: 924h
+    queue-tls:
+      commonName: queue
+      clusterLocalNames: true
+      usages: [server auth, digital signature]
+      renewBefore: 930h
+    write-tls:
+      commonName: write
+      clusterLocalNames: true
+      usages: [server auth, digital signature]
+      renewBefore: 942h
 
     # ── CLIENT LEAVES ────────────────────────────────────────────────────────
     # A SEPARATE LEAF FOR THE CALLING DIRECTION, with a separate key and a
@@ -312,6 +335,22 @@ certificates:
       commonName: heat-caller
       usages: [client auth, digital signature]
       renewBefore: 906h
+    # `queue`'S AND `write`'S CALLING LEAVES (queue P7): `queue-client-tls` is
+    # presented to `queue-db`, which admits the common name `queue-caller` and
+    # no other caller (QU2). `write-client-tls` is presented to `queue`, whose
+    # caller gate admits only `write-caller` on `ClaimWrites` and
+    # `SettleWrites` (QU5), and to the `memory` and `wiki` sinks, which admit
+    # only `write-caller` on `ApplyQueuedWrite` (QU7, QU11): one leaf for all
+    # three dials (QU6). 936h and 948h were the next free steps when they were
+    # added.
+    queue-client-tls:
+      commonName: queue-caller
+      usages: [client auth, digital signature]
+      renewBefore: 936h
+    write-client-tls:
+      commonName: write-caller
+      usages: [client auth, digital signature]
+      renewBefore: 948h
     # OPT-IN (yaadgaar 1433): THESE TWO RENDER ONLY UNDER `valkey.callers.<name>.create`.
     # `rank`'S AND `embed`'S CALLING LEAVES (cache CP3, yaadgaar #1400, #1402):
     # each presented to Valkey, which is TLS-only with `clientAuth` required. The

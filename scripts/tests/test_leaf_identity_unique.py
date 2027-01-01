@@ -48,8 +48,8 @@ SERVER = "server auth"
 # MEASURED against `helm template chart -f example/values.yaml`: 33 Certificates,
 # 32 of them leaves: 21 serving (20 internal plus the edge leaf), 11 client.
 # Literals, not derived from the render.
-CERTIFICATE_FLOOR = 35
-SERVING_LEAF_FLOOR = 21
+CERTIFICATE_FLOOR = 40
+SERVING_LEAF_FLOOR = 24
 
 
 def render(chart: Path, *arguments: str) -> list[dict]:
