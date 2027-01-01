@@ -3,7 +3,7 @@
 THE GAP. The upstream nats chart (2.14.6) runs `nats.loadMergePatch` for every
 object it renders: it mergeOverwrites the object's `merge`, then applies its
 `patch`. The patch arm refuses every adopter patch, and other arms judge seven
-merges (`ARM_ALLOWLISTS` and `PARTLY_JUDGED` below), but every other object merge
+merges (`ARM_ALLOWLISTS` and `SECURITY_CONTEXT_MERGES` below), but every other object merge
 reached its object unread. MEASURED rc=0 on main abdbcbb at both TLS
 postures: `nats.promExporter.enabled: true` with `merge.command` and a
 `volumeMounts` entry for `nats-auth-iam`, which mounts the broker password into a
@@ -15,11 +15,10 @@ holds the `nats.container.merge` allowlist; every other object merge holds
 `metadata.labels` and `metadata.annotations` only; a nats-box context merge must
 be empty. Five merges are allowlists in other arms (`ARM_ALLOWLISTS`, yaadgaar
 597). The twelve `nats.conf` block merges (`BLOCK_MERGES`) are empty allowlists
-in the NATS TLS contract arm (yaadgaar 660), and the two
-`PARTLY_JUDGED` merges stay open beyond what their arms read;
-`test_every_upstream_merge_is_judged_or_listed` names every list, and
-`test_a_partly_judged_route_still_renders` pins one open shape of each partly
-judged merge, so closing one reddens it and the lists here get updated.
+in the NATS TLS contract arm (yaadgaar 660). The two `SECURITY_CONTEXT_MERGES`
+allow a `securityContext` but refuse `privileged`, added capabilities and
+`allowPrivilegeEscalation` in it (yaadgaar 554);
+`test_every_upstream_merge_is_judged_or_listed` names every list.
 
 NO SKIPS (ADR-0650): helm absent is a failure.
 
@@ -73,17 +72,12 @@ ARM_ALLOWLISTS = {
     "podTemplate.merge": "the broker merge-key arm: `metadata.labels`, `metadata.annotations` and an empty `spec`",
     "statefulSet.merge": "the broker merge-key arm: `metadata.labels`, `metadata.annotations` and an empty `spec`",
 }
-# Merges another arm judges IN PART, each with the arm and what it leaves open.
-# NOT FULLY JUDGED: each stays an open route beyond what its arm reads.
-PARTLY_JUDGED = {
-    "container.merge": "the broker merge-key arm's allowlist; the securityContext it allows is not narrowed (yaadgaar 554)",
-    "reloader.merge": "the patch arm's reloader allowlist; the securityContext it allows is not narrowed (yaadgaar 554)",
-}
-# ONE OPEN SHAPE PER PARTLY JUDGED MERGE, with the posture it is open at. Each
-# renders today; an arm that closes one reddens `test_a_partly_judged_route_still_renders`.
-PARTLY_JUDGED_OPEN = {
-    "container.merge": ("required", "nats:\n  container:\n    merge:\n      securityContext: {privileged: true}\n", "privileged: true"),
-    "reloader.merge": ("required", "nats:\n  reloader:\n    merge:\n      securityContext: {privileged: true}\n", "privileged: true"),
+# Merges whose allowlist lets a `securityContext` through, narrowed by the arm
+# that holds each (yaadgaar 554): `privileged`, `capabilities.add` and
+# `allowPrivilegeEscalation: true` refuse; `readOnlyRootFilesystem` stays settable.
+SECURITY_CONTEXT_MERGES = {
+    "container.merge": "the broker merge-key arm's allowlist, with the securityContext narrowed",
+    "reloader.merge": "the patch arm's reloader allowlist, with the securityContext narrowed",
 }
 # THE nats.conf BLOCK MERGES (yaadgaar 660, ADR-1160). These merges write a
 # `nats.conf` block rather than an object. The NATS TLS contract arm holds each
@@ -261,24 +255,9 @@ def test_every_upstream_merge_is_judged_or_listed():
     """A chart bump that adds a merge reddens here until an arm judges it or it is listed."""
     upstream = upstream_merge_paths()
     upstream.discard("natsBox.contexts.default.merge")
-    named = {f"{p}.merge" for p in CONTAINER_MERGES + OBJECT_MERGES} | set(ARM_ALLOWLISTS) | set(PARTLY_JUDGED) | set(BLOCK_MERGES)
+    named = {f"{p}.merge" for p in CONTAINER_MERGES + OBJECT_MERGES} | set(ARM_ALLOWLISTS) | set(SECURITY_CONTEXT_MERGES) | set(BLOCK_MERGES)
     assert upstream - named == set(), "the upstream chart has a merge nothing judges or lists"
     assert named - upstream == set(), "a merge is named that the upstream chart no longer has"
-
-
-@pytest.mark.parametrize("route", sorted(PARTLY_JUDGED_OPEN))
-def test_a_partly_judged_route_still_renders(tmp_path, route):
-    """The residual, pinned: each partly judged merge still has an open shape.
-
-    This asserts the gap the docstring and `render-checks.yaml` admit, not a
-    feature. When an arm closes one, this goes red: move the route out of
-    `PARTLY_JUDGED` and update the coverage prose in the same change.
-    """
-    assert set(PARTLY_JUDGED_OPEN) == set(PARTLY_JUDGED)
-    posture, body, marker = PARTLY_JUDGED_OPEN[route]
-    result = render(tmp_path, posture, body)
-    assert result.returncode == 0, f"`nats.{route}` is now refused for this shape; update PARTLY_JUDGED: {result.stderr}"
-    assert marker in result.stdout, f"{marker!r} did not reach the rendered objects"
 
 
 # ── THE FIVE ARMS THAT WERE PARTLY JUDGED ARE ALLOWLISTS (yaadgaar 597) ──────
@@ -612,3 +591,88 @@ def test_an_allow_non_tls_that_is_not_a_bool_is_refused(tmp_path, posture, case)
 def test_an_allow_non_tls_false_renders(tmp_path, posture):
     result = render3(tmp_path, posture, "nats:\n  config:\n    merge:\n      allow_non_tls: false\n")
     assert result.returncode == 0, result.stderr
+
+
+# ── THE BROKER POD'S POWERS A VALUES WRITER CAN NOT TAKE (yaadgaar 554) ──────
+#
+# RULED by Max 2026-11-03, both option (a), measured rc=0 on main 00290cb at both
+# postures before this arm. (1) `nats.extraResources` prints any object through
+# `toYaml` (upstream `templates/extra-resources.yaml`): a Pod that mounts Secret
+# `nats-auth` rendered. It refuses while the broker is installed. (2) The
+# `securityContext` that `nats.container.merge` and `nats.reloader.merge` allow
+# rendered `privileged: true` in a pod with `shareProcessNamespace: true`. Inside
+# it `privileged`, `capabilities.add` and `allowPrivilegeEscalation: true` refuse;
+# `readOnlyRootFilesystem` stays settable (yadgarhq/chart's `.trivyignore.yaml`
+# depends on the reloader.merge securityContext path).
+EXTRA_POD = {
+    "apiVersion": "v1", "kind": "Pod", "metadata": {"name": "reader"},
+    "spec": {"containers": [{"name": "r", "image": "busybox", "volumeMounts": [{"name": "s", "mountPath": "/s"}]}],
+             "volumes": [{"name": "s", "secret": {"secretName": "nats-auth"}}]},
+}
+SECURITY_REFUSED = {
+    "extra-resources-pod": (yaml.safe_dump({"nats": {"extraResources": [EXTRA_POD]}}), "`nats.extraResources` is not empty"),
+    "extra-resources-map": (yaml.safe_dump({"nats": {"extraResources": {"a": EXTRA_POD}}}), "`nats.extraResources` is not empty"),
+}
+for _path, _arm in (("container", "nats.container.merge"), ("reloader", "nats.reloader.merge")):
+    for _name, _context, _named in (
+        ("privileged", {"privileged": True}, "securityContext.privileged"),
+        ("privileged-string", {"privileged": "true"}, "securityContext.privileged"),
+        ("escalation", {"allowPrivilegeEscalation": True}, "securityContext.allowPrivilegeEscalation"),
+        ("capabilities-add", {"capabilities": {"add": ["NET_ADMIN"]}}, "securityContext.capabilities.add"),
+        ("capabilities-add-with-drop", {"capabilities": {"drop": ["ALL"], "add": ["SYS_PTRACE"]}}, "securityContext.capabilities.add"),
+        ("not-a-map", "privileged", "securityContext"),
+    ):
+        SECURITY_REFUSED[f"{_path}-{_name}"] = (
+            merge_at(_path, {"securityContext": _context}), f"`{_arm}.{_named}`" if _name != "not-a-map" else f"`{_arm}.securityContext` is not a map",
+        )
+
+
+@POSTURES
+@pytest.mark.parametrize("case", sorted(SECURITY_REFUSED))
+def test_a_pod_power_is_refused_at_every_posture(tmp_path, posture, case):
+    body, named = SECURITY_REFUSED[case]
+    result = render(tmp_path, posture, body)
+    assert result.returncode != 0, f"the render passed for:\n{body}"
+    assert "platform:" in result.stderr and named in result.stderr, result.stderr
+
+
+SECURITY_ALLOWED = {
+    "extra-resources-empty": (yaml.safe_dump({"nats": {"extraResources": []}}), None),
+    "container-read-only": (merge_at("container", {"securityContext": {"readOnlyRootFilesystem": True}}), "readOnlyRootFilesystem: true"),
+    "reloader-read-only": (merge_at("reloader", {"securityContext": {"readOnlyRootFilesystem": True}}), "readOnlyRootFilesystem: true"),
+    "container-hardened": (
+        merge_at("container", {"securityContext": {"privileged": False, "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"], "add": []}}}),
+        "allowPrivilegeEscalation: false",
+    ),
+    "reloader-hardened": (
+        merge_at("reloader", {"securityContext": {"privileged": False, "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}}),
+        "allowPrivilegeEscalation: false",
+    ),
+}
+
+
+@POSTURES
+@pytest.mark.parametrize("case", sorted(SECURITY_ALLOWED))
+def test_a_hardening_securitycontext_still_renders(tmp_path, posture, case):
+    body, marker = SECURITY_ALLOWED[case]
+    result = render(tmp_path, posture, body)
+    assert result.returncode == 0, result.stderr
+    if marker is not None:
+        assert marker in result.stdout, f"{marker!r} did not reach the rendered objects"
+
+
+def test_extra_resources_render_while_the_broker_is_not_created(tmp_path):
+    """The refusal runs only while helm installs the broker: with `create: false` nothing renders them."""
+    (tmp_path / "case.yaml").write_text(yaml.safe_dump({"nats": {"create": False, "extraResources": [EXTRA_POD]}}))
+    result = helm("template", "platform", str(CHART), "-f", str(tmp_path / "case.yaml"))
+    assert result.returncode == 0, result.stderr
+
+
+def test_extra_resources_refuse_under_a_bare_parent_with_a_non_bool_create(tmp_path):
+    from test_force_namespace import bare_parent
+
+    parent = bare_parent(tmp_path)
+    (tmp_path / "case.yaml").write_text(yaml.safe_dump({"platform": {"nats": {"create": 0, "tls": {"enabled": False, "clientAuth": "off"}, "extraResources": [EXTRA_POD]}}}))
+    result = helm("template", "yadgar", str(parent), "--namespace", "yadgar", "-f", str(tmp_path / "case.yaml"))
+    assert result.returncode != 0
+    assert "`nats.extraResources` is not empty" in result.stderr, result.stderr
