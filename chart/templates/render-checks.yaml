@@ -1625,8 +1625,9 @@ FIVE MERGES ARE ALLOWLISTS IN OTHER ARMS (yaadgaar 597): `nats.configMap.merge`,
 `nats.config.merge` and `nats.config.nats.tls.merge` in the NATS TLS contract
 arm, and `nats.podTemplate.merge` and `nats.statefulSet.merge` in the broker
 merge-key arm; `test_nats_merge_routes.py`'s `ARM_ALLOWLISTS` lists them.
-TWO MERGES ALLOW A `securityContext` AND NARROW IT, in other arms (yaadgaar 554):
-`nats.container.merge` and `nats.reloader.merge` refuse `privileged`, any
+FOUR MERGES ALLOW A `securityContext` AND NARROW IT (yaadgaar 554; the last two here, yaadgaar 1499):
+`nats.container.merge`, `nats.reloader.merge`, `nats.promExporter.merge` and
+`nats.natsBox.container.merge` refuse `privileged`, any
 `capabilities.add` and `allowPrivilegeEscalation: true` inside it, and leave
 `readOnlyRootFilesystem` settable. `test_nats_merge_routes.py`'s
 `SECURITY_CONTEXT_MERGES` lists them. `nats.extraResources` refuses here while
@@ -1677,6 +1678,28 @@ an allowed key still refuses there.
 {{- range $key := keys $value | sortAlpha }}
 {{- if not (has $key $containerKeys) }}
 {{- $routeRefused = append $routeRefused (printf "`nats.%s` sets the key %s: only `resources`, `securityContext`, `terminationMessagePath` and `terminationMessagePolicy` may be merged into a container" $path (toJson $key)) }}
+{{- end }}
+{{- end }}
+{{- /* The `securityContext` these two container merges allow is narrowed as `nats.container.merge`'s is (yaadgaar 554; yaadgaar 1499): the exporter and nats-box run in pods that share a process namespace with the broker or hold its credentials. */ -}}
+{{- $sc := index $value "securityContext" }}
+{{- if not (kindIs "invalid" $sc) }}
+{{- if not (kindIs "map" $sc) }}
+{{- $routeRefused = append $routeRefused (printf "`nats.%s.securityContext` is not a map (it is %s)" $path (kindOf $sc)) }}
+{{- else }}
+{{- range $flag := list "privileged" "allowPrivilegeEscalation" }}
+{{- $flagValue := index $sc $flag }}
+{{- if not (or (kindIs "invalid" $flagValue) (and (kindIs "bool" $flagValue) (not $flagValue))) }}
+{{- $routeRefused = append $routeRefused (printf "`nats.%s.securityContext.%s` is %s: a privileged container, an added capability or privilege escalation reaches the broker's credentials. Only `readOnlyRootFilesystem`, `drop` and the like may be set (yaadgaar 554, 1499)" $path $flag (toJson $flagValue)) }}
+{{- end }}
+{{- end }}
+{{- $caps := index $sc "capabilities" }}
+{{- if not (kindIs "invalid" $caps) }}
+{{- if not (kindIs "map" $caps) }}
+{{- $routeRefused = append $routeRefused (printf "`nats.%s.securityContext.capabilities` is not a map (it is %s)" $path (kindOf $caps)) }}
+{{- else if not (empty (index $caps "add")) }}
+{{- $routeRefused = append $routeRefused (printf "`nats.%s.securityContext.capabilities.add` is %s: a privileged container, an added capability or privilege escalation reaches the broker's credentials. Only `readOnlyRootFilesystem`, `drop` and the like may be set (yaadgaar 554, 1499)" $path (toJson (index $caps "add"))) }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- else }}
