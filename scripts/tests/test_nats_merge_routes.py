@@ -15,7 +15,7 @@ holds the `nats.container.merge` allowlist; every other object merge holds
 `metadata.labels` and `metadata.annotations` only; a nats-box context merge must
 be empty. Five merges are allowlists in other arms (`ARM_ALLOWLISTS`, yaadgaar
 597). The twelve `nats.conf` block merges (`BLOCK_MERGES`) are empty allowlists
-in the NATS TLS contract arm (yaadgaar 660). The two `SECURITY_CONTEXT_MERGES`
+in the NATS TLS contract arm (yaadgaar 660). The four `SECURITY_CONTEXT_MERGES`
 allow a `securityContext` but refuse `privileged`, added capabilities and
 `allowPrivilegeEscalation` in it (yaadgaar 554);
 `test_every_upstream_merge_is_judged_or_listed` names every list.
@@ -78,6 +78,8 @@ ARM_ALLOWLISTS = {
 SECURITY_CONTEXT_MERGES = {
     "container.merge": "the broker merge-key arm's allowlist, with the securityContext narrowed",
     "reloader.merge": "the patch arm's reloader allowlist, with the securityContext narrowed",
+    "promExporter.merge": "the object merge arm's container allowlist, with the securityContext narrowed (yaadgaar 1499)",
+    "natsBox.container.merge": "the object merge arm's container allowlist, with the securityContext narrowed (yaadgaar 1499)",
 }
 # THE nats.conf BLOCK MERGES (yaadgaar 660, ADR-1160). These merges write a
 # `nats.conf` block rather than an object. The NATS TLS contract arm holds each
@@ -599,7 +601,7 @@ def test_an_allow_non_tls_false_renders(tmp_path, posture):
 # postures before this arm. (1) `nats.extraResources` prints any object through
 # `toYaml` (upstream `templates/extra-resources.yaml`): a Pod that mounts Secret
 # `nats-auth` rendered. It refuses while the broker is installed. (2) The
-# `securityContext` that `nats.container.merge` and `nats.reloader.merge` allow
+# `securityContext` that `nats.container.merge` and `nats.reloader.merge` allow (yaadgaar 1499 extends the refusal to `nats.promExporter.merge` and `nats.natsBox.container.merge`)
 # rendered `privileged: true` in a pod with `shareProcessNamespace: true`. Inside
 # it `privileged`, `capabilities.add` and `allowPrivilegeEscalation: true` refuse;
 # `readOnlyRootFilesystem` stays settable (yadgarhq/chart's `.trivyignore.yaml`
@@ -613,7 +615,12 @@ SECURITY_REFUSED = {
     "extra-resources-pod": (yaml.safe_dump({"nats": {"extraResources": [EXTRA_POD]}}), "`nats.extraResources` is not empty"),
     "extra-resources-map": (yaml.safe_dump({"nats": {"extraResources": {"a": EXTRA_POD}}}), "`nats.extraResources` is not empty"),
 }
-for _path, _arm in (("container", "nats.container.merge"), ("reloader", "nats.reloader.merge")):
+for _path, _arm in (
+    ("container", "nats.container.merge"),
+    ("reloader", "nats.reloader.merge"),
+    ("promExporter", "nats.promExporter.merge"),
+    ("natsBox.container", "nats.natsBox.container.merge"),
+):
     for _name, _context, _named in (
         ("privileged", {"privileged": True}, "securityContext.privileged"),
         ("privileged-string", {"privileged": "true"}, "securityContext.privileged"),
@@ -640,6 +647,16 @@ SECURITY_ALLOWED = {
     "extra-resources-empty": (yaml.safe_dump({"nats": {"extraResources": []}}), None),
     "container-read-only": (merge_at("container", {"securityContext": {"readOnlyRootFilesystem": True}}), "readOnlyRootFilesystem: true"),
     "reloader-read-only": (merge_at("reloader", {"securityContext": {"readOnlyRootFilesystem": True}}), "readOnlyRootFilesystem: true"),
+    "prom-exporter-read-only": (merge_at("promExporter", {"securityContext": {"readOnlyRootFilesystem": True}}, enabled=True), "readOnlyRootFilesystem: true"),
+    "nats-box-read-only": (merge_at("natsBox.container", {"securityContext": {"readOnlyRootFilesystem": True}}), "readOnlyRootFilesystem: true"),
+    "prom-exporter-hardened": (
+        merge_at("promExporter", {"securityContext": {"privileged": False, "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"], "add": []}}}, enabled=True),
+        "allowPrivilegeEscalation: false",
+    ),
+    "nats-box-hardened": (
+        merge_at("natsBox.container", {"securityContext": {"privileged": False, "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}}),
+        "allowPrivilegeEscalation: false",
+    ),
     "container-hardened": (
         merge_at("container", {"securityContext": {"privileged": False, "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"], "add": []}}}),
         "allowPrivilegeEscalation: false",
