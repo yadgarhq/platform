@@ -1277,6 +1277,27 @@ exec nats-server --config /etc/nats-config/nats.conf
 {{- $mergeRefused = append $mergeRefused (printf "`nats.container.merge` sets the key %s: only `resources`, `securityContext`, `terminationMessagePath` and `terminationMessagePolicy` may be merged into the broker container, because a merge runs after the chart's own helpers and replaces a list whole" (toJson $key)) }}
 {{- end }}
 {{- end }}
+{{- $sc := index $containerMerge "securityContext" }}
+{{- if not (kindIs "invalid" $sc) }}
+{{- if not (kindIs "map" $sc) }}
+{{- $mergeRefused = append $mergeRefused (printf "`nats.container.merge.securityContext` is not a map (it is %s)" (kindOf $sc)) }}
+{{- else }}
+{{- range $flag := list "privileged" "allowPrivilegeEscalation" }}
+{{- $flagValue := index $sc $flag }}
+{{- if not (or (kindIs "invalid" $flagValue) (and (kindIs "bool" $flagValue) (not $flagValue))) }}
+{{- $mergeRefused = append $mergeRefused (printf "`nats.container.merge.securityContext.%s` is %s: the pod shares one process namespace, so a privileged container, an added capability or privilege escalation reaches the broker's credentials. Only `readOnlyRootFilesystem`, `drop` and the like may be set (yaadgaar 554)" $flag (toJson $flagValue)) }}
+{{- end }}
+{{- end }}
+{{- $caps := index $sc "capabilities" }}
+{{- if not (kindIs "invalid" $caps) }}
+{{- if not (kindIs "map" $caps) }}
+{{- $mergeRefused = append $mergeRefused (printf "`nats.container.merge.securityContext.capabilities` is not a map (it is %s)" (kindOf $caps)) }}
+{{- else if not (empty (index $caps "add")) }}
+{{- $mergeRefused = append $mergeRefused (printf "`nats.container.merge.securityContext.capabilities.add` is %s: the pod shares one process namespace, so a privileged container, an added capability or privilege escalation reaches the broker's credentials. Only `readOnlyRootFilesystem`, `drop` and the like may be set (yaadgaar 554)" (toJson (index $caps "add"))) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- $natsPodMergeKeys := list "metadata" "spec" }}
 {{- $natsPodMergeMetadataKeys := list "labels" "annotations" }}
@@ -1544,12 +1565,12 @@ FIVE MERGES ARE ALLOWLISTS IN OTHER ARMS (yaadgaar 597): `nats.configMap.merge`,
 `nats.config.merge` and `nats.config.nats.tls.merge` in the NATS TLS contract
 arm, and `nats.podTemplate.merge` and `nats.statefulSet.merge` in the broker
 merge-key arm; `test_nats_merge_routes.py`'s `ARM_ALLOWLISTS` lists them.
-TWO MERGES ARE ONLY PARTLY JUDGED, by other arms, and stay open beyond what
-those arms read: `nats.container.merge` and `nats.reloader.merge` are
-allowlists, but the `securityContext` they allow is not narrowed (yaadgaar 554).
-`test_nats_merge_routes.py`'s `PARTLY_JUDGED` lists them, and
-`test_a_partly_judged_route_still_renders` pins one open shape of each, so the
-list goes red when an arm closes it.
+TWO MERGES ALLOW A `securityContext` AND NARROW IT, in other arms (yaadgaar 554):
+`nats.container.merge` and `nats.reloader.merge` refuse `privileged`, any
+`capabilities.add` and `allowPrivilegeEscalation: true` inside it, and leave
+`readOnlyRootFilesystem` settable. `test_nats_merge_routes.py`'s
+`SECURITY_CONTEXT_MERGES` lists them. `nats.extraResources` refuses here while
+the broker is installed: the upstream chart prints every object in it unread.
 
 JUDGED WHATEVER THE OBJECT'S OWN `enabled` SAYS, as the patch arm judges every
 patch: a merge waiting for a later `enabled: true` is the same route. The
@@ -1563,6 +1584,10 @@ an allowed key still refuses there.
 */}}
 {{- if $natsCreate }}
 {{- $routeRefused := list }}
+{{- /* `nats.extraResources` (yaadgaar 554): the upstream chart prints every object in it through `toYaml`, so a Pod that mounts Secret `nats-auth` renders. The chart sets none. */ -}}
+{{- if not (empty (index .Values.nats "extraResources")) }}
+{{- $routeRefused = append $routeRefused (printf "`nats.extraResources` is not empty (it is %s): the upstream chart prints every object in it unread, so it can add a Pod that mounts the broker's credential Secrets. The chart sets none" (kindOf (index .Values.nats "extraResources"))) }}
+{{- end }}
 {{- $containerKeys := list "resources" "securityContext" "terminationMessagePath" "terminationMessagePolicy" }}
 {{- range $rule := list
       (list "promExporter.merge" "container")
@@ -1755,6 +1780,27 @@ loss, a merge key or an unquoted value names itself first.
 {{- range $key := keys $reloaderMerge | sortAlpha }}
 {{- if not (has $key (list "resources" "securityContext" "terminationMessagePath" "terminationMessagePolicy")) }}
 {{- $patchRefused = append $patchRefused (printf "`nats.reloader.merge` sets the key %s: only `resources`, `securityContext`, `terminationMessagePath` and `terminationMessagePolicy` may be merged into the reloader, because a merge runs after the upstream chart has written its arguments and mounts" (toJson $key)) }}
+{{- end }}
+{{- end }}
+{{- $sc := index $reloaderMerge "securityContext" }}
+{{- if not (kindIs "invalid" $sc) }}
+{{- if not (kindIs "map" $sc) }}
+{{- $patchRefused = append $patchRefused (printf "`nats.reloader.merge.securityContext` is not a map (it is %s)" (kindOf $sc)) }}
+{{- else }}
+{{- range $flag := list "privileged" "allowPrivilegeEscalation" }}
+{{- $flagValue := index $sc $flag }}
+{{- if not (or (kindIs "invalid" $flagValue) (and (kindIs "bool" $flagValue) (not $flagValue))) }}
+{{- $patchRefused = append $patchRefused (printf "`nats.reloader.merge.securityContext.%s` is %s: the pod shares one process namespace, so a privileged container, an added capability or privilege escalation reaches the broker's credentials. Only `readOnlyRootFilesystem`, `drop` and the like may be set (yaadgaar 554)" $flag (toJson $flagValue)) }}
+{{- end }}
+{{- end }}
+{{- $caps := index $sc "capabilities" }}
+{{- if not (kindIs "invalid" $caps) }}
+{{- if not (kindIs "map" $caps) }}
+{{- $patchRefused = append $patchRefused (printf "`nats.reloader.merge.securityContext.capabilities` is not a map (it is %s)" (kindOf $caps)) }}
+{{- else if not (empty (index $caps "add")) }}
+{{- $patchRefused = append $patchRefused (printf "`nats.reloader.merge.securityContext.capabilities.add` is %s: the pod shares one process namespace, so a privileged container, an added capability or privilege escalation reaches the broker's credentials. Only `readOnlyRootFilesystem`, `drop` and the like may be set (yaadgaar 554)" (toJson (index $caps "add"))) }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
