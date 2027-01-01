@@ -767,7 +767,12 @@ below can tell the chart's own entries from an adopter's. */ -}}
 {{- $natsMode := index $natsTls "clientAuth" }}
 {{- $up := dig "config" "nats" "tls" dict .Values.nats }}
 {{- $upEnabled := not (empty (index $up "enabled")) }}
+{{- $natsShape := list }}
 {{- $upMerge := index $up "merge" | default dict }}
+{{- if not (kindIs "map" $upMerge) }}
+{{- $natsShape = append $natsShape (printf "`nats.config.nats.tls.merge` is not a map (it is %s): only `verify` and `ca_file` may be merged into the client TLS block" (kindOf $upMerge)) }}
+{{- $upMerge = dict }}
+{{- end }}
 {{- $verify := index $upMerge "verify" }}
 {{- $caFile := index $upMerge "ca_file" | default "" }}
 {{- $expectedCaFile := printf "%s/ca.crt" (trimSuffix "/" ((index $up "dir") | default "/etc/nats-certs/nats")) }}
@@ -782,7 +787,7 @@ setting as the lowercase key. Every read of this map below is by lowercased key.
 {{- $allowNonTls = append $allowNonTls $key }}
 {{- end }}
 {{- end }}
-{{- $natsDisagree := list }}
+{{- $natsDisagree := $natsShape }}
 {{- if ne $natsEnabled $upEnabled }}
 {{- $natsDisagree = append $natsDisagree (printf "`nats.tls.enabled` is %t and `nats.config.nats.tls.enabled` is %t: the platform switch and the upstream key that renders the listener must agree" $natsEnabled $upEnabled) }}
 {{- end }}
@@ -1250,6 +1255,17 @@ chart's own `podTemplate.patch` with TLS on (yaadgaar 555); `template` and
 1cca4ee, past every arm here. The chart's own volumes and mounts go through the
 patch keys, which the rotation arm above reads, so this refuses nothing the
 chart writes.
+
+THE LABELS AND ANNOTATIONS THEMSELVES ARE JUDGED (yaadgaar 659; ADR-1804: refuse
+the dangerous keys, keep the benign ones settable; both merges, every TLS
+posture). A label key the StatefulSet selector matches (`$natsSelectorLabels`),
+the key `app` and any key under `app.kubernetes.io/` refuse: `app` is what the
+`from` selectors of `nats-ingress` and `valkey-ingress` read, so a broker pod
+that carries `app: gateway` is admitted where only that workload goes. An
+annotation key that names apparmor or seccomp, or holds `.security.`, refuses
+(the effect of such an annotation depends on the node). A `labels` or
+`annotations` that is not a map refuses. Any other key stays settable.
+`scripts/tests/test_nats_pod_merge_metadata.py` owns these.
 */}}
 {{- if $natsCreate }}
 {{- $natsWrapper := `set -eu
@@ -1317,6 +1333,7 @@ exec nats-server --config /etc/nats-config/nats.conf
 {{- $natsPodMergeKeys := list "metadata" "spec" }}
 {{- $natsPodMergeMetadataKeys := list "labels" "annotations" }}
 {{- $natsPodMergeSpecKeys := list }}
+{{- $natsSelectorLabels := list "app.kubernetes.io/name" "app.kubernetes.io/component" "app.kubernetes.io/instance" }}
 {{- range $source := list "podTemplate" "statefulSet" }}
 {{- $merge := dig $source "merge" dict $.Values.nats }}
 {{- if not (kindIs "map" $merge) }}
@@ -1335,6 +1352,34 @@ exec nats-server --config /etc/nats-config/nats.conf
 {{- range $key := keys $metadata | sortAlpha }}
 {{- if not (has $key $natsPodMergeMetadataKeys) }}
 {{- $mergeRefused = append $mergeRefused (printf "`nats.%s.merge.metadata` sets the key %s: only `labels` and `annotations` may be merged" $source (toJson $key)) }}
+{{- end }}
+{{- end }}
+{{- /* THE LABELS AND ANNOTATIONS ARE JUDGED (yaadgaar 659; ADR-1804: refuse the dangerous keys, keep the benign ones settable). */ -}}
+{{- $labels := index $metadata "labels" }}
+{{- if not (kindIs "invalid" $labels) }}
+{{- if not (kindIs "map" $labels) }}
+{{- $mergeRefused = append $mergeRefused (printf "`nats.%s.merge.metadata.labels` is not a map (it is %s)" $source (kindOf $labels)) }}
+{{- else }}
+{{- range $key := keys $labels | sortAlpha }}
+{{- if has $key $natsSelectorLabels }}
+{{- $mergeRefused = append $mergeRefused (printf "`nats.%s.merge.metadata.labels` sets %s: the StatefulSet selector and the broker's Services match this label, so overriding it orphans the pods. Leave it unset" $source (toJson $key)) }}
+{{- else if or (eq $key "app") (hasPrefix "app.kubernetes.io/" $key) }}
+{{- $mergeRefused = append $mergeRefused (printf "`nats.%s.merge.metadata.labels` sets %s: a NetworkPolicy of this chart selects pods by `app` (the callers `nats-ingress` and `valkey-ingress` admit) and by `app.kubernetes.io/name` (the pods they protect), so a broker pod that carries it is admitted by another workload's policy. Any label key outside `app` and `app.kubernetes.io/` may be set" $source (toJson $key)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $annotations := index $metadata "annotations" }}
+{{- if not (kindIs "invalid" $annotations) }}
+{{- if not (kindIs "map" $annotations) }}
+{{- $mergeRefused = append $mergeRefused (printf "`nats.%s.merge.metadata.annotations` is not a map (it is %s)" $source (kindOf $annotations)) }}
+{{- else }}
+{{- range $key := keys $annotations | sortAlpha }}
+{{- $lowerKey := lower $key }}
+{{- if or (contains "apparmor" $lowerKey) (contains "seccomp" $lowerKey) (contains ".security." $lowerKey) }}
+{{- $mergeRefused = append $mergeRefused (printf "`nats.%s.merge.metadata.annotations` sets %s: an apparmor, seccomp or `.security.` annotation changes the broker container's confinement, and what it does depends on the node. Any other annotation key may be set" $source (toJson $key)) }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
