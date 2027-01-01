@@ -247,7 +247,7 @@ THE_DELETED_BROKER_BLOCK = ("nats-is-null", "nats:\n")
 # The plaintext posture, indented to sit under `nats:`. The broker arms require it
 # whenever helm installs the broker (ADR-0845, yaadgaar 552).
 NATS_PLAINTEXT_TLS = '  tls: {enabled: false, clientAuth: "off"}\n'
-NATS_KEYS_ABSENT = "platform: nats.create is true and"
+NATS_KEYS_ABSENT = "platform: helm installs the broker and"
 # The broker arms' gate, and the gate it replaced (yaadgaar 552).
 NATS_CREATE_GATE = (
     '{{- $natsCreate := and (kindIs "map" .Values.nats) (not (and (kindIs "bool" '

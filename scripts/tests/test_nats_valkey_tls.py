@@ -98,7 +98,7 @@ NATS_VERIFIED = {  # B-N5: every client presents a leaf the internal CA issued
 }
 
 # THE ONE SENTENCE the absent-key refusal and the disagreement refusal each open with.
-NATS_KEYS_ABSENT = "nats.create is true and"
+NATS_KEYS_ABSENT = "helm installs the broker and"
 NATS_DISAGREE = "platform: the NATS TLS keys disagree:"
 
 # THE TWO SERVING LEAVES, measured against the names the live Services carry
@@ -342,6 +342,8 @@ def test_absent_nats_tls_keys_refuse_while_nats_create_is_true(tmp_path, drop, n
     assert result.returncode != 0, result.stdout[:400]
     assert "--api-versions" not in result.stderr, result.stderr
     assert NATS_KEYS_ABSENT in result.stderr, result.stderr
+    # A non-bool `create` installs the broker too, so the sentence must not say "is true" (yaadgaar 592).
+    assert "nats.create is true" not in result.stderr, result.stderr
     assert named in result.stderr, result.stderr
     assert "ADR-0845" in result.stderr, result.stderr
     assert 'clientAuth: \\"off\\"' in result.stderr or 'clientAuth: "off"' in result.stderr, (
@@ -554,6 +556,56 @@ UPSTREAM_TLS = ("nats", "config", "nats", "tls")
 def test_a_nats_disagreement_is_refused_by_name(tmp_path, body, named):
     stderr = contract_refused(tmp_path, body)
     assert named in stderr, stderr
+
+
+# THE LEAF MUST NAME THE HOST THE LIVENESS PROBE DIALS (yaadgaar 592, item 2).
+# After #84 the TLS liveness probe fetches `https://nats:8222` with CA verification.
+# The serving leaf's `dnsNames` are its `commonName` plus three namespace-qualified
+# forms, none of which is the bare host, so a renamed `commonName` is a liveness
+# restart loop that no render check saw.
+LEAF = ("certificates", "leaves", "nats-tls")
+
+
+@pytest.mark.parametrize("posture", [NATS_TRANSPORT, NATS_TLS_ONLY, NATS_VERIFIED], ids=["transport", "tls-only", "verified"])
+def test_a_leaf_that_does_not_name_the_probe_host_is_refused(tmp_path, posture):
+    body = with_changes(posture, ((*LEAF, "commonName"), "broker"))
+    stderr = contract_refused(tmp_path, body)
+    assert '`certificates.leaves.nats-tls.commonName` is "broker"' in stderr, stderr
+    assert "`nats`" in stderr and "https://nats:8222" in stderr, stderr
+
+
+@pytest.mark.parametrize("value", [None, 7, ""], ids=["null", "int", "empty"])
+def test_a_leaf_commonname_that_is_not_nats_is_refused_by_kind(tmp_path, value):
+    body = with_changes(NATS_TLS_ONLY)
+    # An explicit YAML null: helm deletes the key, which `with_changes(None)` cannot say.
+    body.setdefault("certificates", {}).setdefault("leaves", {}).setdefault("nats-tls", {})["commonName"] = value
+    result = contract(tmp_path, body)
+    assert result.returncode != 0, result.stdout[:400]
+    assert "`certificates.leaves.nats-tls.commonName`" in result.stderr, result.stderr
+
+
+def test_a_deleted_serving_leaf_is_refused_while_tls_is_on(tmp_path):
+    body = with_changes(NATS_TLS_ONLY)
+    body.setdefault("certificates", {}).setdefault("leaves", {})["nats-tls"] = None  # helm deletes the leaf
+    stderr = contract_refused(tmp_path, body)
+    assert "`certificates.leaves.nats-tls` is absent" in stderr, stderr
+
+
+def test_a_renamed_leaf_renders_while_tls_is_off(tmp_path):
+    body = {"certificates": {"leaves": {"nats-tls": {"commonName": "broker"}}}}
+    result = contract(tmp_path, body)
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_renamed_leaf_renders_while_certificates_are_not_created(tmp_path):
+    body = with_changes(NATS_TLS_ONLY, ((*LEAF, "commonName"), "broker"), (("certificates", "create"), False))
+    result = contract(tmp_path, body)
+    assert "`certificates.leaves.nats-tls" not in result.stderr, result.stderr
+
+
+def test_the_shipped_leaf_names_the_probe_host(tmp_path):
+    result = contract(tmp_path, NATS_TLS_ONLY)
+    assert result.returncode == 0, result.stderr
 
 
 def test_every_nats_disagreement_is_named_in_one_refusal(tmp_path):

@@ -757,7 +757,7 @@ below can tell the chart's own entries from an adopter's. */ -}}
 {{- end }}
 {{- if $natsAbsent }}
 {{- fail (printf (join "" (list
-      "platform: nats.create is true and %s %s absent. "
+      "platform: helm installs the broker and %s %s absent. "
       "The broker's TLS switch and its client-certificate mode have no default (ADR-0845, ADR-0854): "
       "the upstream `nats.config.nats.tls.enabled` always reads as the subchart's own false here, so only these keys can say what you run. "
       "Write `nats.tls.enabled: false` and `nats.tls.clientAuth: \"off\"` for a plaintext broker, or the TLS posture you run."))
@@ -788,6 +788,21 @@ setting as the lowercase key. Every read of this map below is by lowercased key.
 {{- end }}
 {{- if and $natsEnabled (ne (toString (index $up "secretName" | default "")) "nats-tls") }}
 {{- $natsDisagree = append $natsDisagree (printf "`nats.config.nats.tls.secretName` is %q: it must be \"nats-tls\", the serving leaf this chart issues" (toString (index $up "secretName" | default ""))) }}
+{{- end }}
+{{- /* THE SERVING LEAF NAMES THE HOST THE LIVENESS PROBE DIALS (yaadgaar 592). The TLS
+liveness probe fetches `https://nats:8222` with CA verification. The leaf's
+`dnsNames` (`certificates.yaml`) are its `commonName` and, with `clusterLocalNames`,
+three namespace-qualified forms, none of which is the bare host, so a leaf whose
+`commonName` is not `nats` fails the probe and restarts the broker in a loop.
+Judged only while this chart issues the leaf (`certificates.create`). */ -}}
+{{- if and $natsEnabled .Values.certificates.create }}
+{{- $natsLeaves := dig "leaves" dict .Values.certificates }}
+{{- $natsLeaf := index (ternary $natsLeaves dict (kindIs "map" $natsLeaves)) "nats-tls" }}
+{{- if not (kindIs "map" $natsLeaf) }}
+{{- $natsDisagree = append $natsDisagree "`certificates.leaves.nats-tls` is absent while `nats.tls.enabled` is true: the chart issues no serving leaf for the broker, so `nats-tls` never exists" }}
+{{- else if ne (toJson (index $natsLeaf "commonName")) (toJson "nats") }}
+{{- $natsDisagree = append $natsDisagree (printf "`certificates.leaves.nats-tls.commonName` is %s, so the leaf's `dnsNames` lack `nats`: the TLS liveness probe dials https://nats:8222 with CA verification, so the probe fails and the broker restarts in a loop. Leave it `nats`" (toJson (index $natsLeaf "commonName"))) }}
+{{- end }}
 {{- end }}
 {{- if eq $natsMode "required" }}
 {{- if not $natsEnabled }}
