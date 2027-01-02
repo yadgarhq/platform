@@ -45,11 +45,12 @@ API_VERSIONS = tuple(
 
 SERVER = "server auth"
 
-# MEASURED against `helm template chart -f example/values.yaml`: 33 Certificates,
-# 32 of them leaves: 21 serving (20 internal plus the edge leaf), 11 client.
+# MEASURED against `helm template chart -f example/values.yaml -f
+# scripts/tests/fixtures/callers-on.yaml`: 42 Certificates, 41 of them leaves: 25
+# serving (24 internal plus the edge leaf), 16 client.
 # Literals, not derived from the render.
-CERTIFICATE_FLOOR = 40
-SERVING_LEAF_FLOOR = 24
+CERTIFICATE_FLOOR = 42
+SERVING_LEAF_FLOOR = 25
 
 
 def render(chart: Path, *arguments: str) -> list[dict]:
