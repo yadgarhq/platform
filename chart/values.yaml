@@ -60,7 +60,7 @@ internalCA:
 # 720h IS DELIBERATELY ABSENT FROM THIS MAP. It belongs to the EDGE leaf under
 # `edgeTLS` below, which a different authority issues and a different toggle
 # renders. The ladder is shared across both: a step is free only if NEITHER uses
-# it. THE NEXT FREE STEP IS 966h, then 972h. Never a value already in use.
+# it. THE NEXT FREE STEP IS 984h, then 990h. Never a value already in use.
 #
 # THE LEAVES ARE A MAP KEYED BY NAME, CARRYING THE `renewBefore` EXPLICITLY, and
 # no template derives one. A range over a list of modules that computed the step
@@ -268,6 +268,21 @@ certificates:
       clusterLocalNames: true
       usages: [server auth, digital signature]
       renewBefore: 954h
+    # THE ADR MODULE'S SERVING LEAVES (yaadgaar #1569, `plans/the-adr-module.md`).
+    # `adr-db-tls` is mounted by `adr-db` and its `ca.crt` verifies `adr-db` for
+    # `adr` (`adrDb.tls.caSecret`); `adr-tls` is mounted by `adr` and its `ca.crt`
+    # verifies `adr` for `gateway`. 966h and 972h were the next free steps when
+    # they were added, with 978h for `adr-client-tls` below.
+    adr-db-tls:
+      commonName: adr-db
+      clusterLocalNames: true
+      usages: [server auth, digital signature]
+      renewBefore: 966h
+    adr-tls:
+      commonName: adr
+      clusterLocalNames: true
+      usages: [server auth, digital signature]
+      renewBefore: 972h
 
     # ── CLIENT LEAVES ────────────────────────────────────────────────────────
     # A SEPARATE LEAF FOR THE CALLING DIRECTION, with a separate key and a
@@ -368,6 +383,13 @@ certificates:
       commonName: recall-caller
       usages: [client auth, digital signature]
       renewBefore: 960h
+    # `adr`'S CALLING LEAF (yaadgaar #1569): presented to `adr-db` (the parent
+    # names it in `adr.adrDb.tls.clientCertSecret`). 978h was the next free step
+    # when it was added.
+    adr-client-tls:
+      commonName: adr-caller
+      usages: [client auth, digital signature]
+      renewBefore: 978h
     # OPT-IN (yaadgaar 1433): THESE TWO RENDER ONLY UNDER `valkey.callers.<name>.create`.
     # `rank`'S AND `embed`'S CALLING LEAVES (cache CP3, yaadgaar #1400, #1402):
     # each presented to Valkey, which is TLS-only with `clientAuth` required. The
